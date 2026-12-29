@@ -1,0 +1,15 @@
+// 插件仓库：优先国内镜像，避免 plugins.gradle.org 超时
+pluginManagement {
+    repositories {
+        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://maven.aliyun.com/repository/public' }
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+    }
+}
+
+include ':app'
+
+apply from: 'tauri.settings.gradle'

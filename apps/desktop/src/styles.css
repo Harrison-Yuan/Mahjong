@@ -1,0 +1,38 @@
+:root {
+  color-scheme: dark;
+  font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+  --bg-0: #0d1f18;
+  --bg-1: #12352a;
+  --ink: #eaf2ec;
+  --ink-dim: #9fb8aa;
+  --gold: #e2bd72;
+  --gold-dim: #a98b4f;
+  --card: rgba(255, 255, 255, 0.05);
+  --card-border: rgba(255, 255, 255, 0.1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background:
+    radial-gradient(1100px 520px at 50% -8%, #1e5a43 0%, transparent 62%),
+    linear-gradient(180deg, var(--bg-1) 0%, var(--bg-0) 68%);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+}
+
+#app {
+  min-height: 100vh;
+}

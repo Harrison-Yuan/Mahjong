@@ -1,0 +1,21 @@
+# Rust
+/target
+**/target/
+
+# Node
+node_modules/
+dist/
+*.local
+
+# Tauri / 移动端生成产物
+apps/desktop/src-tauri/gen/schemas/
+apps/desktop/src-tauri/gen/android/build/
+apps/desktop/src-tauri/gen/android/app/build/
+apps/desktop/src-tauri/gen/android/.gradle/
+apps/desktop/src-tauri/gen/android/local.properties
+apps/desktop/src-tauri/gen/android/.idea/
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/
