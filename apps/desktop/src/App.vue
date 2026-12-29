@@ -1,11 +1,32 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import AnalysisPanel from './components/AnalysisPanel.vue'
+import DrillView from './components/DrillView.vue'
+import LearnView from './components/LearnView.vue'
+import PlayView from './components/PlayView.vue'
 import TileBoard from './components/TileBoard.vue'
-import { currentTable, newRound, type TableView } from './api'
+import {
+  analyzeHand,
+  currentTable,
+  newRound,
+  type DrillKindKey,
+  type HandAnalysis,
+  type TableView,
+} from './api'
 
 const SEAT_NAMES = ['本家', '下家', '对家', '上家']
 
+type Mode = 'learn' | 'drill' | 'analyze' | 'play'
+
+const mode = ref<Mode>('analyze')
+const drillKind = ref<DrillKindKey>('shanten')
+
+function openDrill(kind: DrillKindKey = 'shanten') {
+  drillKind.value = kind
+  mode.value = 'drill'
+}
 const table = ref<TableView | null>(null)
+const analysis = ref<HandAnalysis | null>(null)
 const showOthers = ref(true)
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -13,12 +34,22 @@ const error = ref<string | null>(null)
 const seatName = (seat: number) => SEAT_NAMES[seat] ?? `座位 ${seat}`
 const totalTiles = computed(() => (table.value ? table.value.players.reduce((n, p) => n + p.hand.length, 0) : 0))
 
+async function loadAnalysis() {
+  try {
+    analysis.value = await analyzeHand()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+    analysis.value = null
+  }
+}
+
 async function onNewRound() {
   if (loading.value) return
   loading.value = true
   error.value = null
   try {
     table.value = await newRound()
+    await loadAnalysis()
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -31,6 +62,7 @@ onMounted(async () => {
     const existing = await currentTable()
     if (existing) {
       table.value = existing
+      await loadAnalysis()
     } else {
       await onNewRound()
     }
@@ -51,32 +83,80 @@ onMounted(async () => {
         </div>
       </div>
       <div class="actions">
-        <label class="toggle">
-          <input v-model="showOthers" type="checkbox" />
-          <span>显示其他三家</span>
-        </label>
-        <button class="btn" type="button" :disabled="loading" @click="onNewRound">
-          {{ loading ? '发牌中…' : '随机发牌' }}
-        </button>
+        <nav class="mode-tabs" aria-label="模式切换">
+          <button
+            type="button"
+            class="mode-tab"
+            :class="{ 'mode-tab--active': mode === 'learn' }"
+            @click="mode = 'learn'"
+          >
+            系统教学
+          </button>
+          <button
+            type="button"
+            class="mode-tab"
+            :class="{ 'mode-tab--active': mode === 'drill' }"
+            @click="mode = 'drill'"
+          >
+            专项练习
+          </button>
+          <button
+            type="button"
+            class="mode-tab"
+            :class="{ 'mode-tab--active': mode === 'analyze' }"
+            @click="mode = 'analyze'"
+          >
+            随机牌局分析
+          </button>
+          <button
+            type="button"
+            class="mode-tab"
+            :class="{ 'mode-tab--active': mode === 'play' }"
+            @click="mode = 'play'"
+          >
+            对局演练
+          </button>
+        </nav>
+        <template v-if="mode === 'analyze'">
+          <label class="toggle">
+            <input v-model="showOthers" type="checkbox" />
+            <span>显示其他三家</span>
+          </label>
+          <button class="btn" type="button" :disabled="loading" @click="onNewRound">
+            {{ loading ? '发牌中…' : '随机发牌' }}
+          </button>
+        </template>
       </div>
     </header>
 
-    <section v-if="table" class="meta">
+    <section v-if="mode === 'analyze' && table" class="meta">
       <span class="chip">种子 <b>{{ table.seed }}</b></span>
       <span class="chip">庄家 <b>{{ seatName(table.dealer) }}</b></span>
       <span class="chip">手牌共 <b>{{ totalTiles }}</b> 张</span>
       <span class="chip chip--rule">{{ table.rulesetName }}</span>
     </section>
 
-    <p v-if="error" class="error">出错了：{{ error }}</p>
+    <p v-if="mode === 'analyze' && error" class="error">出错了：{{ error }}</p>
 
     <main class="stage">
-      <TileBoard v-if="table" :table="table" :show-others="showOthers" />
-      <div v-else class="empty">正在准备牌局…</div>
+      <template v-if="mode === 'learn'">
+        <LearnView @practice="openDrill" />
+      </template>
+      <template v-else-if="mode === 'drill'">
+        <DrillView :initial-kind="drillKind" />
+      </template>
+      <template v-else-if="mode === 'analyze'">
+        <div v-if="table" class="workspace">
+          <TileBoard :table="table" :show-others="showOthers" />
+          <AnalysisPanel v-if="analysis" :analysis="analysis" />
+        </div>
+        <div v-else class="empty">正在准备牌局…</div>
+      </template>
+      <PlayView v-else />
     </main>
 
     <footer class="foot">
-      <span>M0 · 发牌与牌桌渲染</span>
+      <span>M2 · 系统教学 / 专项练习 / 手牌分析 / 对局演练（捉鸡完整规则与结算）</span>
       <span class="dot">·</span>
       <span>引擎 mahjong-core（Rust）</span>
       <span class="dot">·</span>
@@ -122,8 +202,8 @@ onMounted(async () => {
   color: #2a1c05;
   background: linear-gradient(160deg, #f2d795, #c89d4c);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.4),
-    0 4px 14px rgba(0, 0, 0, 0.35);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.45),
+    0 3px 10px rgba(120, 90, 40, 0.22);
 }
 
 .brand h1 {
@@ -143,6 +223,39 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 14px;
+  flex-wrap: wrap;
+}
+
+.mode-tabs {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--card-soft);
+  border: 1px solid var(--card-border);
+  gap: 3px;
+}
+
+.mode-tab {
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-dim);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.mode-tab:hover {
+  color: var(--ink);
+}
+
+.mode-tab--active {
+  background: linear-gradient(180deg, #f0d28c, #c99b47);
+  color: #2c1d04;
 }
 
 .toggle {
@@ -156,7 +269,7 @@ onMounted(async () => {
 }
 
 .toggle input {
-  accent-color: #d9b46a;
+  accent-color: var(--gold);
   width: 15px;
   height: 15px;
 }
@@ -164,14 +277,14 @@ onMounted(async () => {
 .btn {
   padding: 10px 22px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 240, 200, 0.55);
-  background: linear-gradient(180deg, #f0d28c, #c99b47);
+  border: 1px solid var(--gold-border);
+  background: linear-gradient(180deg, #f1d494, #cb9c4a);
   color: #2c1d04;
   font-size: 14.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
   cursor: pointer;
-  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 3px 10px rgba(120, 90, 40, 0.2);
   transition:
     transform 0.12s ease,
     filter 0.12s ease;
@@ -214,7 +327,7 @@ onMounted(async () => {
 }
 
 .chip--rule {
-  border-color: rgba(226, 189, 114, 0.35);
+  border-color: var(--gold-border);
   color: var(--gold);
 }
 
@@ -222,8 +335,9 @@ onMounted(async () => {
   margin: 0;
   padding: 10px 14px;
   border-radius: 10px;
-  background: rgba(190, 60, 45, 0.18);
-  border: 1px solid rgba(190, 60, 45, 0.45);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
   font-size: 13px;
 }
 
@@ -233,8 +347,18 @@ onMounted(async () => {
   flex-direction: column;
 }
 
-.stage > * {
+.workspace {
   flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 1120px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .empty {
@@ -251,8 +375,8 @@ onMounted(async () => {
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-  font-size: 11.5px;
-  color: rgba(234, 242, 236, 0.4);
+  font-size: 12px;
+  color: var(--ink-faint);
   letter-spacing: 0.04em;
 }
 

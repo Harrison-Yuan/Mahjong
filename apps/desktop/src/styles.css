@@ -1,14 +1,36 @@
 :root {
-  color-scheme: dark;
+  color-scheme: light;
   font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
-  --bg-0: #0d1f18;
-  --bg-1: #12352a;
-  --ink: #eaf2ec;
-  --ink-dim: #9fb8aa;
-  --gold: #e2bd72;
-  --gold-dim: #a98b4f;
-  --card: rgba(255, 255, 255, 0.05);
-  --card-border: rgba(255, 255, 255, 0.1);
+  /* 暖纸护眼主题：低蓝光、低饱和暖色，保证正文对比度 */
+  --bg-0: #eee6d4;
+  --bg-1: #f8f4e9;
+  --ink: #26241f;
+  --ink-dim: #504a40;
+  --ink-faint: #68614f;
+  --gold: #8a5a18;
+  --gold-dim: #73511f;
+  --gold-bg: #f7ecd6;
+  --gold-border: #dcc596;
+  --card: #fdfaf2;
+  --card-border: #e0d6bf;
+  --card-soft: #f3ecdc;
+  --line: #e9e0cd;
+  --ok: #1f6b47;
+  --ok-bg: #e4f0e6;
+  --ok-border: #b7d6c1;
+  --warn: #8a5712;
+  --warn-bg: #f8ecd7;
+  --warn-border: #e1c79a;
+  --danger: #9c3b2b;
+  --danger-bg: #f8e5e0;
+  --danger-border: #e2b6ab;
+  --info: #345f8c;
+  --info-bg: #e6edf5;
+  --felt-0: #ced8cf;
+  --felt-1: #c1cdc3;
+  --felt-2: #b4c2b8;
+  --felt-border: #a6b6ab;
+  --shadow-soft: 0 6px 20px rgba(92, 74, 40, 0.08);
 }
 
 * {
@@ -23,10 +45,16 @@ body {
 
 body {
   background:
-    radial-gradient(1100px 520px at 50% -8%, #1e5a43 0%, transparent 62%),
-    linear-gradient(180deg, var(--bg-1) 0%, var(--bg-0) 68%);
+    radial-gradient(900px 420px at 50% -8%, #fffdf7 0%, transparent 65%),
+    linear-gradient(180deg, var(--bg-1) 0%, var(--bg-0) 72%);
   color: var(--ink);
-  -webkit-font-smoothing: antialiased;
+  line-height: 1.55;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: #e8d3a4;
+  color: #2a2213;
 }
 
 button {

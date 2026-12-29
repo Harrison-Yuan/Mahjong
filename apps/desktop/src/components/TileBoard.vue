@@ -115,11 +115,11 @@ const sides = computed(() => [
   min-height: 600px;
   padding: 20px 22px 24px;
   border-radius: 20px;
-  border: 2px solid rgba(226, 189, 114, 0.32);
-  background: radial-gradient(ellipse at 50% 42%, #227252 0%, #17543e 46%, #0f3a2b 100%);
+  border: 2px solid var(--felt-border);
+  background: radial-gradient(ellipse at 50% 42%, var(--felt-0) 0%, var(--felt-1) 52%, var(--felt-2) 100%);
   box-shadow:
-    inset 0 0 90px rgba(0, 0, 0, 0.42),
-    0 18px 48px rgba(0, 0, 0, 0.38);
+    inset 0 0 40px rgba(70, 96, 78, 0.18),
+    var(--shadow-soft);
 }
 
 .seat {
@@ -134,8 +134,8 @@ const sides = computed(() => [
 }
 
 .seat--dealer {
-  background: rgba(226, 189, 114, 0.07);
-  box-shadow: inset 0 0 0 1px rgba(226, 189, 114, 0.28);
+  background: rgba(138, 90, 24, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(138, 90, 24, 0.3);
 }
 
 .seat--top {
@@ -185,7 +185,7 @@ const sides = computed(() => [
   color: #3b2a08;
   font-size: 12px;
   font-weight: 700;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 1px 3px rgba(92, 74, 40, 0.25);
 }
 
 .seat-count {
@@ -219,9 +219,9 @@ const sides = computed(() => [
 
 .hand-hidden {
   font-size: 12px;
-  color: rgba(234, 242, 236, 0.45);
+  color: #465247;
   padding: 10px 8px;
-  border: 1px dashed rgba(255, 255, 255, 0.16);
+  border: 1px dashed rgba(60, 80, 66, 0.38);
   border-radius: 10px;
 }
 
@@ -244,8 +244,8 @@ const sides = computed(() => [
   gap: 8px;
   padding: 18px 28px;
   border-radius: 16px;
-  background: rgba(6, 24, 18, 0.35);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  background: rgba(255, 252, 244, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.65);
 }
 
 .wall-stack {
@@ -261,9 +261,9 @@ const sides = computed(() => [
   width: 52px;
   height: 22px;
   border-radius: 5px;
-  background: linear-gradient(180deg, #2f7d5f, #1f5c44);
-  border: 1px solid rgba(233, 240, 232, 0.35);
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(180deg, #dce9dd, #b9cfbf);
+  border: 1px solid rgba(92, 118, 98, 0.45);
+  box-shadow: 0 2px 4px rgba(70, 96, 78, 0.22);
 }
 
 .wall-layer:nth-child(1) {
@@ -293,7 +293,7 @@ const sides = computed(() => [
 .wall-sub {
   margin: 0;
   font-size: 12px;
-  color: rgba(234, 242, 236, 0.45);
+  color: var(--ink-faint);
 }
 
 @media (max-width: 1080px) {
