@@ -169,11 +169,13 @@ onMounted(async () => {
 .app {
   max-width: 1280px;
   margin: 0 auto;
-  padding: 18px 24px 22px;
+  padding: calc(18px + var(--safe-top)) calc(24px + var(--safe-right)) calc(22px + var(--safe-bottom))
+    calc(24px + var(--safe-left));
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .topbar {
@@ -345,6 +347,7 @@ onMounted(async () => {
   flex: 1;
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .workspace {
@@ -382,5 +385,103 @@ onMounted(async () => {
 
 .dot {
   opacity: 0.6;
+}
+
+/* 手机：模式切换固定在底部，正文让出底部安全区，其余单列排布 */
+@media (max-width: 720px) {
+  .app {
+    padding: calc(10px + var(--safe-top)) calc(10px + var(--safe-right))
+      calc(76px + var(--safe-bottom)) calc(10px + var(--safe-left));
+    gap: 10px;
+  }
+
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .logo {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    font-size: 20px;
+  }
+
+  .brand h1 {
+    font-size: 17px;
+  }
+
+  .brand p {
+    font-size: 11.5px;
+  }
+
+  .actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .toggle {
+    font-size: 12.5px;
+  }
+
+  .toggle input {
+    width: 18px;
+    height: 18px;
+  }
+
+  .btn {
+    padding: 9px 16px;
+    font-size: 13.5px;
+  }
+
+  .meta {
+    gap: 6px;
+  }
+
+  .chip {
+    font-size: 11.5px;
+    padding: 4px 9px;
+  }
+
+  .workspace {
+    gap: 10px;
+  }
+
+  .foot {
+    display: none;
+  }
+
+  .mode-tabs {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    padding: 6px calc(6px + var(--safe-right)) calc(6px + var(--safe-bottom))
+      calc(6px + var(--safe-left));
+    border-radius: 0;
+    border: 0;
+    border-top: 1px solid var(--card-border);
+    background: rgba(253, 250, 242, 0.96);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 -4px 16px rgba(92, 74, 40, 0.12);
+  }
+
+  .mode-tab {
+    padding: 9px 2px;
+    border-radius: 8px;
+    font-size: clamp(11px, 3.2vw, 12.5px);
+    white-space: nowrap;
+  }
+
+  .mode-tab:active {
+    filter: brightness(0.96);
+  }
 }
 </style>

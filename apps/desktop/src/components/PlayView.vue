@@ -1228,6 +1228,8 @@ function actionButtonClass(type: string): string {
 
 .draws {
   margin-top: 10px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .arrive-bar {
@@ -1837,6 +1839,180 @@ function actionButtonClass(type: string): string {
   }
   .net-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 手机：压缩留白与字号，表格可横向滑动，按钮保证 44px 触控高度 */
+@media (max-width: 720px) {
+  .play {
+    gap: 10px;
+  }
+
+  .play-head {
+    gap: 8px;
+  }
+
+  .meta-row {
+    gap: 6px;
+  }
+
+  .chip {
+    font-size: 11.5px;
+    padding: 4px 9px;
+  }
+
+  .head-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .head-actions .btn {
+    flex: 1;
+    padding: 9px 12px;
+    font-size: 13.5px;
+  }
+
+  .btn-ghost {
+    padding: 8px 12px;
+  }
+
+  .coach {
+    padding: 12px;
+    border-radius: 14px;
+    gap: 8px;
+  }
+
+  .coach-headline {
+    font-size: 17px;
+  }
+
+  .coach-metrics {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .coach-metric {
+    flex: 1 1 30%;
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+
+  .coach-metric b {
+    font-size: 13px;
+  }
+
+  .coach-reasons {
+    font-size: 12px;
+  }
+
+  .coach-table {
+    font-size: 12px;
+  }
+
+  .coach-table th,
+  .coach-table td {
+    padding: 6px 8px;
+  }
+
+  .draws {
+    margin-top: 8px;
+  }
+
+  .draws .coach-table td:last-child {
+    white-space: normal;
+    min-width: 150px;
+  }
+
+  .reads,
+  .memory {
+    padding: 12px;
+    border-radius: 14px;
+  }
+
+  .reads-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .reads-title {
+    font-size: 16px;
+  }
+
+  .read-head {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .read-card,
+  .memory-card {
+    padding: 9px 10px;
+  }
+
+  .memory-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .play-grid {
+    padding: 12px 8px 14px;
+    gap: 8px;
+    border-radius: 16px;
+  }
+
+  .pseat {
+    padding: 6px 4px;
+  }
+
+  .center-card {
+    padding: 12px 14px;
+  }
+
+  .hand {
+    gap: 4px;
+  }
+
+  .river,
+  .hand-reveal {
+    max-width: 100%;
+  }
+
+  .act-btn {
+    min-height: 44px;
+    padding: 10px 18px;
+  }
+
+  .actions {
+    gap: 8px;
+  }
+
+  .settle {
+    padding: 14px 12px;
+    border-radius: 14px;
+  }
+
+  .settle-title {
+    font-size: 19px;
+  }
+
+  .net-grid {
+    gap: 6px;
+  }
+
+  .net-value {
+    font-size: 16px;
+  }
+
+  .fan-line {
+    padding: 7px 8px;
+    gap: 6px;
+  }
+
+  .settle-line {
+    padding: 7px 8px;
+  }
+
+  .sub-title {
+    font-size: 12.5px;
   }
 }
 </style>

@@ -514,4 +514,31 @@ function candidateShantenText(c: DiscardCandidate): string {
   line-height: 1.5;
   color: var(--ink-dim);
 }
+
+@media (max-width: 720px) {
+  .panel {
+    gap: 8px;
+  }
+  .card {
+    padding: 12px;
+    border-radius: 14px;
+  }
+  .hero-shanten {
+    font-size: 22px;
+  }
+  .wait,
+  .potential,
+  .route,
+  .candidate {
+    padding: 8px 9px;
+  }
+  .candidate-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .candidate-metrics {
+    flex-direction: row;
+    gap: 8px;
+  }
+}
 </style>

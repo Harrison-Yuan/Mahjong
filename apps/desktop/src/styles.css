@@ -31,10 +31,35 @@
   --felt-2: #b4c2b8;
   --felt-border: #a6b6ab;
   --shadow-soft: 0 6px 20px rgba(92, 74, 40, 0.08);
+
+  /* 安全区：iOS 用 env()，Android 由原生层把系统栏折成 WebView  padding，这里归零避免重复 */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  /* 牌面尺寸随视口收敛：手机上 13 张牌能自然折成两行，不至于挤成一条看不清的细线 */
+  --tile-xs: clamp(16px, 4.6vw, 18px);
+  --tile-s: clamp(21px, 6.6vw, 26px);
+  --tile-m: clamp(28px, 9vw, 38px);
+  --tile-l: clamp(34px, 11vw, 54px);
+}
+
+/* Android WebView 不认 env(safe-area-inset-*)（由 MainActivity 补内边距） */
+html.is-android {
+  --safe-top: 0px;
+  --safe-right: 0px;
+  --safe-bottom: 0px;
+  --safe-left: 0px;
 }
 
 * {
   box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 html,
@@ -50,6 +75,10 @@ body {
   color: var(--ink);
   line-height: 1.55;
   text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 ::selection {
@@ -59,8 +88,23 @@ body {
 
 button {
   font: inherit;
+  touch-action: manipulation;
+}
+
+button,
+summary,
+label {
+  -webkit-tap-highlight-color: transparent;
 }
 
 #app {
   min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* 移动端：触屏没有 hover，去掉会“粘住”的悬停态 */
+@media (hover: none) {
+  .tile-btn:hover {
+    transform: none !important;
+  }
 }

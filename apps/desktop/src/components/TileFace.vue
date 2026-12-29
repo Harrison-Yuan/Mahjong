@@ -384,16 +384,16 @@ const sticks = computed<StickMark[]>(() => {
 }
 
 .tile--xs {
-  width: 18px;
+  width: var(--tile-xs, 18px);
 }
 .tile--s {
-  width: 26px;
+  width: var(--tile-s, 26px);
 }
 .tile--m {
-  width: 38px;
+  width: var(--tile-m, 38px);
 }
 .tile--l {
-  width: 54px;
+  width: var(--tile-l, 54px);
 }
 
 .tile--special svg {

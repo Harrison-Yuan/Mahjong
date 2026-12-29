@@ -309,4 +309,58 @@ const sides = computed(() => [
     max-width: 119px;
   }
 }
+
+/* 手机：四家牌桌改成纵向单列，先看对家与牌墙，再看上下家，最后本家手牌 */
+@media (max-width: 720px) {
+  .board {
+    grid-template-areas:
+      'top'
+      'center'
+      'left'
+      'right'
+      'bottom';
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    min-height: auto;
+    padding: 12px 10px 14px;
+    gap: 8px;
+    border-radius: 16px;
+  }
+
+  .seat {
+    padding: 6px 4px;
+    gap: 6px;
+  }
+
+  .hand {
+    gap: 2px;
+  }
+
+  .hand--large {
+    gap: 3px;
+  }
+
+  .hand--small,
+  .hand--narrow,
+  .seat--top .hand--small {
+    max-width: 100%;
+  }
+
+  .seat-head {
+    font-size: 12px;
+  }
+
+  .wall {
+    padding: 12px 18px;
+    gap: 6px;
+  }
+
+  .wall-label {
+    font-size: 13px;
+  }
+
+  .wall-sub {
+    font-size: 11px;
+  }
+}
 </style>

@@ -1632,4 +1632,66 @@ onMounted(load)
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+@media (max-width: 720px) {
+  .learn {
+    gap: 10px;
+  }
+  .intro {
+    gap: 8px;
+  }
+  .intro-title {
+    font-size: 19px;
+  }
+  .chapter-tabs {
+    gap: 6px;
+  }
+  .chapter-tab {
+    padding: 9px 10px;
+  }
+  .chapter-tab span {
+    font-size: 11px;
+  }
+  .term-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .term-card,
+  .pattern-card,
+  .wait-card,
+  .strategy-card {
+    padding: 11px 12px;
+  }
+  .stats-card,
+  .case-card,
+  .variant-card {
+    padding: 12px;
+    border-radius: 14px;
+  }
+  .stats-row {
+    gap: 12px;
+  }
+  .dist-label {
+    width: 96px;
+  }
+  .variant-name {
+    font-size: 16px;
+  }
+  .variant-stance {
+    max-width: 100%;
+  }
+  .shape-card {
+    flex-wrap: wrap;
+  }
+  .shape-card .pattern-summary {
+    flex-basis: 100%;
+  }
+  .table-wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+  .practice-btn {
+    min-height: 44px;
+    padding: 10px 16px;
+  }
+}
 </style>

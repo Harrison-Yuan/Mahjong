@@ -1225,4 +1225,59 @@ onMounted(loadQuestion)
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+@media (max-width: 720px) {
+  .drill {
+    gap: 10px;
+  }
+  .drill-head {
+    align-items: stretch;
+    gap: 8px;
+  }
+  .drill-title {
+    font-size: 19px;
+  }
+  .mode-tabs {
+    display: flex;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .mode-tab {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 9px 12px;
+    white-space: nowrap;
+  }
+  .problem-card,
+  .side-card {
+    padding: 12px;
+    border-radius: 14px;
+  }
+  .options,
+  .route-options {
+    gap: 6px;
+  }
+  .option-btn,
+  .route-btn {
+    min-height: 48px;
+    padding: 10px 6px;
+  }
+  .route-btn b {
+    font-size: 13px;
+  }
+  .btn-ghost {
+    min-height: 40px;
+  }
+  .act-btn {
+    min-height: 44px;
+    padding: 10px 18px;
+  }
+  .table-wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+  .feedback {
+    padding: 10px 12px;
+  }
+}
 </style>
