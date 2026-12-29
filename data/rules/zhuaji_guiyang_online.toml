@@ -1,0 +1,172 @@
+# 贵阳捉鸡（线上兼容）— 平台变体番值，其余与通例一致
+# 用兼容 preset 承载平台差异，不改引擎代码。
+
+id = "zhuaji_guiyang_online"
+name = "贵阳捉鸡（线上兼容）"
+summary = "通例基础上采用平台变体番值（天胡 33 / 地胡 23 / 清七对 17 / 七对 7）"
+is_default = false
+
+players = 4
+allow_chi = false
+missing_suit = "none"
+win_mode = "single_winner"
+multi_win_policy = "nearest_clockwise"
+
+[win_gate]
+min_fan_by_discard = 5
+min_fan_by_self_draw = 1
+pass_required_for_low_fan = true
+
+[chicken]
+yaoji_fan = 1
+wuguji_fan = 2
+gold_yaoji_fan = 2
+gold_wuguji_fan = 4
+reveal_after_win = true
+next_tile_fan = 1
+chongfeng_yaoji = 3
+chongfeng_wuguji = 6
+zeren_yaoji = 2
+zeren_wuguji = 4
+baoji = true
+requires_ting = true
+
+[gang]
+dian_dou = 1
+men_dou = 2
+zhuanwan_dou = 3
+hanbao_dou = 0
+grants_pass = true
+valid_only_when_ting = true
+
+[settlement]
+base = 1
+self_draw_multiplier = 2
+
+[[fans]]
+id = "tian_hu"
+name = "天胡"
+value = 33
+excludes = [
+  "qing_long_qi_dui", "di_hu", "qing_qi_dui", "long_qi_dui",
+  "qing_dan_diao", "qing_da_dui", "dan_diao", "qing_yi_se",
+  "qi_dui", "da_dui_zi", "ping_hu",
+]
+detail = "庄家起手 14 张即和牌"
+
+[[fans]]
+id = "qing_long_qi_dui"
+name = "清龙背"
+value = 30
+excludes = ["qing_yi_se", "long_qi_dui", "qi_dui", "qing_qi_dui"]
+detail = "清一色 + 龙七对（七对中含四归一）"
+
+[[fans]]
+id = "di_hu"
+name = "地胡"
+value = 23
+excludes = [
+  "qing_long_qi_dui", "tian_hu", "qing_qi_dui", "long_qi_dui",
+  "qing_dan_diao", "qing_da_dui", "dan_diao", "qing_yi_se",
+  "qi_dui", "da_dui_zi", "ping_hu",
+]
+detail = "闲家首巡自摸或胡庄家首张"
+
+[[fans]]
+id = "qing_qi_dui"
+name = "清七对"
+value = 17
+excludes = ["qing_yi_se", "qi_dui", "long_qi_dui", "qing_long_qi_dui"]
+detail = "清一色 + 七对"
+
+[[fans]]
+id = "long_qi_dui"
+name = "龙七对"
+value = 20
+excludes = ["qi_dui", "qing_qi_dui", "qing_long_qi_dui"]
+detail = "七对且含四归一（四张同牌未杠未碰）"
+
+[[fans]]
+id = "qing_dan_diao"
+name = "清单钓"
+value = 20
+excludes = ["qing_yi_se", "dan_diao", "qing_da_dui", "da_dui_zi"]
+detail = "清一色 + 单钓将"
+
+[[fans]]
+id = "qing_da_dui"
+name = "清大对"
+value = 15
+excludes = ["qing_yi_se", "da_dui_zi", "dan_diao", "qing_dan_diao"]
+detail = "清一色 + 大对子"
+
+[[fans]]
+id = "dan_diao"
+name = "单钓"
+value = 10
+excludes = ["da_dui_zi", "qing_da_dui", "qing_dan_diao"]
+detail = "单钓将牌和牌"
+
+[[fans]]
+id = "qing_yi_se"
+name = "清一色"
+value = 10
+excludes = []
+detail = "全部由同一花色组成"
+
+[[fans]]
+id = "qi_dui"
+name = "七对"
+value = 7
+excludes = []
+detail = "七个对子组成和牌"
+
+[[fans]]
+id = "da_dui_zi"
+name = "大对子"
+value = 5
+excludes = []
+detail = "四组刻子/杠 + 将牌"
+
+[[fans]]
+id = "ping_hu"
+name = "平胡"
+value = 1
+excludes = []
+detail = "标准型和牌，未命中其他主番"
+
+[[additives]]
+id = "zi_mo"
+name = "自摸"
+value = 1
+detail = "自己摸到和牌张"
+
+[[additives]]
+id = "gang_shang_hua"
+name = "杠上开花"
+value = 1
+detail = "杠后补牌自摸和牌"
+
+[[additives]]
+id = "qiang_gang_hu"
+name = "抢杠胡"
+value = 1
+detail = "抢他人补杠的牌和牌"
+
+[[additives]]
+id = "gang_shang_pao"
+name = "杠上炮"
+value = 1
+detail = "杠后打出的牌被他人和牌"
+
+[[additives]]
+id = "lian_zhuang"
+name = "连庄"
+value = 1
+detail = "庄家连庄，每连一庄 +1 番"
+
+[[additives]]
+id = "bao_ting"
+name = "报听"
+value = 10
+detail = "首巡报听并和牌"

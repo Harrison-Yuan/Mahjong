@@ -109,6 +109,17 @@ impl Tile {
     }
 }
 
+/// 花色中文名（按 `suit_index`）：万 / 筒 / 条，字牌归为「字」。
+/// 统一入口，避免各模块各写一份花色名表。
+pub fn suit_name(suit_index: u8) -> &'static str {
+    match suit_index {
+        0 => "万",
+        1 => "筒",
+        2 => "条",
+        _ => "字",
+    }
+}
+
 /// 手牌/桌面计数（按牌种计数，固定长度数组，拷贝廉价）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TileCounts(pub [u8; KIND_COUNT]);

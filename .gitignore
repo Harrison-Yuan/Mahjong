@@ -7,6 +7,9 @@ node_modules/
 dist/
 *.local
 
+# pnpm 本地 store
+.pnpm-store/
+
 # Tauri / 移动端生成产物
 apps/desktop/src-tauri/gen/schemas/
 apps/desktop/src-tauri/gen/android/build/
