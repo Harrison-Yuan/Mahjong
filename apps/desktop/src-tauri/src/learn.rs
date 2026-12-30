@@ -208,6 +208,7 @@ pub struct CurriculumView {
     pub terms: Vec<TermView>,
     pub patterns: Vec<PatternLessonView>,
     pub wait_shapes: Vec<WaitShapeView>,
+    pub basics: Vec<StrategyView>,
     pub strategies: Vec<StrategyView>,
     pub stats: LearnStatsView,
     pub tenpai_strategy: TenpaiStrategyView,
@@ -220,6 +221,17 @@ pub struct CurriculumView {
 
 fn tile_views(tiles: &[Tile]) -> Vec<TileView> {
     tiles.iter().copied().map(tile_view).collect()
+}
+
+fn strategy_view(s: &learn::StrategyLesson) -> StrategyView {
+    StrategyView {
+        id: s.id.to_string(),
+        level: s.level,
+        level_name: s.level_name.to_string(),
+        title: s.title.to_string(),
+        summary: s.summary.to_string(),
+        points: s.points.iter().map(|p| p.to_string()).collect(),
+    }
 }
 
 fn bucket_view(b: &learn::TenpaiBucket) -> TenpaiBucketView {
@@ -284,30 +296,9 @@ pub fn get_curriculum() -> CurriculumView {
                 total_remaining: w.total_remaining,
             })
             .collect(),
-        strategies: c
-            .strategies
-            .iter()
-            .map(|s| StrategyView {
-                id: s.id.to_string(),
-                level: s.level,
-                level_name: s.level_name.to_string(),
-                title: s.title.to_string(),
-                summary: s.summary.to_string(),
-                points: s.points.iter().map(|p| p.to_string()).collect(),
-            })
-            .collect(),
-        planning_lessons: c
-            .planning_lessons
-            .iter()
-            .map(|s| StrategyView {
-                id: s.id.to_string(),
-                level: s.level,
-                level_name: s.level_name.to_string(),
-                title: s.title.to_string(),
-                summary: s.summary.to_string(),
-                points: s.points.iter().map(|p| p.to_string()).collect(),
-            })
-            .collect(),
+        basics: c.basics.iter().map(strategy_view).collect(),
+        strategies: c.strategies.iter().map(strategy_view).collect(),
+        planning_lessons: c.planning_lessons.iter().map(strategy_view).collect(),
         stats: LearnStatsView {
             sample_hands: c.stats.sample_hands,
             win_rate_pct: c.stats.win_rate_pct,

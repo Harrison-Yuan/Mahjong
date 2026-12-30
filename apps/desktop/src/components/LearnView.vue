@@ -6,31 +6,22 @@ import {
   type CurriculumView,
   type DrillKindKey,
   type ShapeGuideView,
-  type StrategyView,
   type TermView,
 } from '../api'
+import { useDrillProgress } from '../composables/useDrillProgress'
+import { DRILL_KINDS } from './drill/meta'
 
-type Chapter =
-  | 'terms'
-  | 'patterns'
-  | 'waits'
-  | 'tenpai'
-  | 'priority'
-  | 'shapes'
-  | 'planning'
-  | 'strategies'
+type Chapter = 'terms' | 'basics' | 'patterns' | 'tenpai' | 'decision' | 'advanced'
 
 const emit = defineEmits<{ (e: 'practice', kind?: DrillKindKey): void }>()
 
 const CHAPTERS: Array<{ key: Chapter; title: string; subtitle: string }> = [
-  { key: 'terms', title: '① 认识术语', subtitle: '牌组 · 向听 · 听牌 · 捉鸡特色 · 牌桌黑话' },
-  { key: 'patterns', title: '② 胡牌牌型与概率', subtitle: '哪些牌最容易和、值得学' },
-  { key: 'waits', title: '③ 下叫形态（听牌张数）', subtitle: '听牌张数越多，和牌概率越高' },
-  { key: 'tenpai', title: '④ 下叫策略统计', subtitle: '10 万局实测：怎么下叫赢更多' },
-  { key: 'priority', title: '⑤ 牌型优先级', subtitle: '留什么、打什么：搭子取舍与案例' },
-  { key: 'shapes', title: '⑥ 复合形策略', subtitle: '134/245、五连形等复合形拆法' },
-  { key: 'planning', title: '⑦ 做牌型路线', subtitle: '如何做牌、何时转型、捉鸡取舍' },
-  { key: 'strategies', title: '⑧ 打牌策略', subtitle: '入门 → 进阶 → 高手' },
+  { key: 'terms', title: '① 入门术语', subtitle: '12 个必学核心词 + 完整术语词典' },
+  { key: 'basics', title: '② 打牌地基', subtitle: '五搭子 · 先定将 · 好形与愚形' },
+  { key: 'patterns', title: '③ 胡牌牌型与番值', subtitle: '哪些牌最容易和、番值与门槛' },
+  { key: 'tenpai', title: '④ 听口与下叫', subtitle: '听牌形状 + 10 万局实测数据' },
+  { key: 'decision', title: '⑤ 切牌决策', subtitle: '留牌优先级 · 实战案例 · 复合形' },
+  { key: 'advanced', title: '⑥ 做牌路线与高阶攻防', subtitle: '四条路线 · 通行证/鸡牌 · 胡过与防守' },
 ]
 
 const curriculum = ref<CurriculumView | null>(null)
@@ -38,24 +29,46 @@ const chapter = ref<Chapter>('terms')
 const loading = ref(false)
 const error = ref<string | null>(null)
 
+const progress = useDrillProgress(DRILL_KINDS)
+function mastered(kind: DrillKindKey): boolean {
+  return progress.isMastered(kind)
+}
+
+/** 入门必学核心术语（其余术语收进折叠词典，避免第一章信息过载） */
+const ESSENTIAL_TERM_IDS = new Set([
+  'shunzi',
+  'kezi',
+  'jiang',
+  'dazi',
+  'guzhang',
+  'fulu',
+  'xiangting',
+  'jinzhang',
+  'tingpai',
+  'zimo',
+  'dianhu',
+  'tongxingzheng',
+])
+
+const essentialTerms = computed<TermView[]>(() =>
+  (curriculum.value?.terms ?? []).filter((t) => ESSENTIAL_TERM_IDS.has(t.id)),
+)
+
+const TERM_CATEGORY_ORDER = ['牌组基础', '向听与听牌', '对局与结算', '捉鸡特色', '防守黑话', '牌桌行话']
+
 const termGroups = computed<Array<{ category: string; terms: TermView[] }>>(() => {
   const map = new Map<string, TermView[]>()
   for (const t of curriculum.value?.terms ?? []) {
     if (!map.has(t.category)) map.set(t.category, [])
     map.get(t.category)!.push(t)
   }
-  return Array.from(map.entries()).map(([category, terms]) => ({ category, terms }))
-})
-
-const strategyGroups = computed<Array<{ level: number; levelName: string; items: StrategyView[] }>>(() => {
-  const map = new Map<number, { level: number; levelName: string; items: StrategyView[] }>()
-  for (const s of curriculum.value?.strategies ?? []) {
-    if (!map.has(s.level)) {
-      map.set(s.level, { level: s.level, levelName: s.levelName, items: [] })
-    }
-    map.get(s.level)!.items.push(s)
+  const order = (cat: string) => {
+    const i = TERM_CATEGORY_ORDER.indexOf(cat)
+    return i === -1 ? TERM_CATEGORY_ORDER.length : i
   }
-  return Array.from(map.values()).sort((a, b) => a.level - b.level)
+  return Array.from(map.entries())
+    .map(([category, terms]) => ({ category, terms }))
+    .sort((a, b) => order(a.category) - order(b.category))
 })
 
 const shapeGroups = computed<Array<{ family: string; name: string; items: ShapeGuideView[] }>>(() => {
@@ -130,7 +143,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <p class="eyebrow">系统教学 · 由浅入深</p>
         <h2 class="intro-title">从术语到顶尖打法的成长路线</h2>
         <p class="intro-sub">
-          认识牌与术语 → 选择高概率的胡牌牌型 → 用更多和牌张下叫 → 用牌效率与捉鸡策略赢下对局。
+          核心术语 → 打牌地基 → 牌型番值 → 听口与下叫 → 切牌决策 → 做牌路线与高阶攻防。
         </p>
       </div>
       <nav class="chapter-tabs" aria-label="教学章节">
@@ -215,12 +228,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         </div>
       </section>
 
-      <!-- 第一章 术语 -->
+      <!-- 第一章 入门术语 -->
       <template v-if="chapter === 'terms'">
-        <section v-for="group in termGroups" :key="group.category" class="block">
-          <h3 class="block-title">{{ group.category }}</h3>
+        <section class="block">
+          <h3 class="block-title">入门必学 12 词</h3>
+          <p class="block-note">
+            先记住牌桌上最常用的这 12 个词，后面的课程会反复用到；其余规则术语、行话与防守黑话收在下方词典里，
+            遇到不认识的词再展开查即可。
+          </p>
           <div class="term-grid">
-            <article v-for="t in group.terms" :key="t.id" class="term-card">
+            <article v-for="t in essentialTerms" :key="t.id" class="term-card">
               <h4>{{ t.name }}</h4>
               <p class="term-def">{{ t.definition }}</p>
               <div v-if="t.example.length" class="term-example">
@@ -237,15 +254,73 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             </article>
           </div>
         </section>
+
+        <details class="glossary">
+          <summary class="glossary-head">
+            <b>完整术语词典</b>
+            <span class="muted">共 {{ curriculum.terms.length }} 条 · 按分类查阅</span>
+          </summary>
+          <div class="glossary-body">
+            <section v-for="group in termGroups" :key="group.category" class="block">
+              <h3 class="block-title">{{ group.category }}</h3>
+              <div class="term-grid">
+                <article v-for="t in group.terms" :key="t.id" class="term-card">
+                  <h4>{{ t.name }}</h4>
+                  <p class="term-def">{{ t.definition }}</p>
+                  <div v-if="t.example.length" class="term-example">
+                    <TileFace
+                      v-for="(tile, i) in t.example"
+                      :key="i"
+                      :index="tile.index"
+                      :suit="tile.suit"
+                      :rank="tile.rank"
+                      size="xs"
+                    />
+                    <span class="muted">{{ t.exampleNote }}</span>
+                  </div>
+                </article>
+              </div>
+            </section>
+          </div>
+        </details>
+
       </template>
 
-      <!-- 第二章 牌型与概率 -->
+      <!-- 第二章 打牌地基 -->
+      <template v-else-if="chapter === 'basics'">
+        <section class="block">
+          <h3 class="block-title">打牌地基：先看清结构，再谈路线</h3>
+          <p class="block-note">
+            无论做什么牌型，底层都是同一套结构判断：五搭子、定将、好形与愚形。这三课是后面所有策略与练习的地基。
+          </p>
+          <div class="strategy-list">
+            <article v-for="s in curriculum.basics" :key="s.id" class="strategy-card">
+              <header class="strategy-head">
+                <span class="level-badge" :class="`level-badge--${s.level}`">{{ s.levelName }}</span>
+                <h4>{{ s.title }}</h4>
+              </header>
+              <p class="pattern-summary">{{ s.summary }}</p>
+              <ul class="strategy-points">
+                <li v-for="(p, pi) in s.points" :key="pi">{{ p }}</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+        <div class="case-actions">
+          <button type="button" class="practice-btn" @click="emit('practice', 'ukeire')">
+            去「专项练习 → 数进张」验证地基
+          </button>
+          <span v-if="mastered('ukeire')" class="tag tag--green">已掌握</span>
+        </div>
+      </template>
+
+      <!-- 第三章 牌型与番值 -->
       <template v-else-if="chapter === 'patterns'">
         <section class="stats-card">
           <div class="stats-row">
             <div class="stat">
               <span class="stat-value">{{ curriculum.stats.winRatePct }}%</span>
-              <span class="stat-label">和牌率</span>
+              <span class="stat-label">每局有和牌率</span>
             </div>
             <div class="stat">
               <span class="stat-value">{{ curriculum.stats.selfDrawSharePct }}%</span>
@@ -318,12 +393,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             </article>
           </div>
         </section>
+        <div class="case-actions">
+          <button type="button" class="practice-btn" @click="emit('practice', 'fan')">
+            去「专项练习 → 算番门槛」检验番型与门槛
+          </button>
+          <span v-if="mastered('fan')" class="tag tag--green">已掌握</span>
+        </div>
       </template>
 
-      <!-- 第三章 听牌形态 -->
-      <template v-else-if="chapter === 'waits'">
+      <!-- 第四章 听口与下叫 -->
+      <template v-else-if="chapter === 'tenpai'">
         <section class="block">
-          <h3 class="block-title">和牌概率 = 听牌张数 × 听牌时机</h3>
+          <h3 class="block-title">听牌形态：先认清听口</h3>
           <p class="block-note">
             下叫后，和牌张剩余枚数越多，对手点炮或自己自摸的机会越大。下面每种形态的听牌张与剩余枚数都由引擎实时计算（示例均为未扣除场上可见牌的初始值）。
           </p>
@@ -365,14 +446,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             </article>
           </div>
         </section>
-      </template>
 
-      <!-- 第四章 下叫策略统计 -->
-      <template v-else-if="chapter === 'tenpai'">
         <section class="stats-card">
           <p class="tenpai-intro">
             基于 {{ curriculum.tenpaiStrategy.sampleHands }} 局（{{ curriculum.tenpaiStrategy.sampleSeats }} 个座位样本）
-            的四人专家口径 Bot 自对弈：统计首次下叫时的听牌张数、种类、巡目、是否有豆，以及最终和牌率与净分。
+            的四人专家口径 Bot 自对弈：以下胜率均为「人均（座位）」口径，用来验证上面的听口直觉，并纠正常见误区。
           </p>
           <div class="conclusion-list">
             <div v-for="(c, i) in curriculum.tenpaiStrategy.conclusions" :key="i" class="conclusion">
@@ -382,6 +460,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           </div>
         </section>
 
+        <details class="tenpai-detail">
+          <summary class="glossary-head">
+            <b>展开完整统计表</b>
+            <span class="muted">起手向听 · 张数 · 种类 · 巡目 · 有豆 · 净分 · 和牌方式 · 高番听牌</span>
+          </summary>
+          <div class="tenpai-detail-body">
         <section class="block">
           <h3 class="block-title">起手向听：什么时候下叫最划算</h3>
           <div class="table-wrap">
@@ -566,11 +650,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           </div>
         </section>
 
-        <p class="stats-note">{{ curriculum.tenpaiStrategy.methodNote }}</p>
+            <p class="stats-note">{{ curriculum.tenpaiStrategy.methodNote }}</p>
+          </div>
+        </details>
+
+        <div class="case-actions">
+          <button type="button" class="practice-btn" @click="emit('practice', 'waits')">
+            去「专项练习 → 听口识别」检验听口
+          </button>
+          <span v-if="mastered('waits')" class="tag tag--green">已掌握</span>
+        </div>
       </template>
 
-      <!-- 第五章 牌型优先级 -->
-      <template v-else-if="chapter === 'priority'">
+      <!-- 第五章 切牌决策 -->
+      <template v-else-if="chapter === 'decision'">
         <section class="block">
           <h3 class="block-title">留牌优先级：从最该留到最该打</h3>
           <p class="block-note">
@@ -675,13 +768,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               <button type="button" class="practice-btn" @click="emit('practice', 'discard')">
                 去「专项练习 → 快速下叫」练同类题
               </button>
+              <span v-if="mastered('discard')" class="tag tag--green">已掌握</span>
             </div>
           </div>
         </section>
-      </template>
 
-      <!-- 第六章 复合形策略 -->
-      <template v-else-if="chapter === 'shapes'">
         <section class="block">
           <h3 class="block-title">复合形策略图鉴：同花色多张牌怎么拆</h3>
           <p class="block-note">
@@ -723,8 +814,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         </section>
       </template>
 
-      <!-- 第七章 做牌型路线 -->
-      <template v-else-if="chapter === 'planning'">
+      <!-- 第六章 做牌路线与高阶攻防 -->
+      <template v-else-if="chapter === 'advanced'">
         <section class="block">
           <h3 class="block-title">做牌型：先判断值不值得做，再决定做什么</h3>
           <p class="block-note">
@@ -779,14 +870,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 <tr>
                   <td>七对</td>
                   <td class="num">10 番</td>
-                  <td>≥4 对，5–6 对最佳</td>
-                  <td>对子自然多时做；6 对即听，3 张同牌可奔龙七对</td>
+                  <td>5 对起顺路看，6 对即听</td>
+                  <td>对子自然多时做；5 对别硬追，3 张同牌可奔龙七对</td>
                 </tr>
                 <tr>
                   <td>清一色</td>
                   <td class="num">10 番</td>
-                  <td>同花色 ≥10 张</td>
-                  <td>差距不落后才做；不足 10 张强做会又慢又易放炮</td>
+                  <td>同花色 ≤2 向听</td>
+                  <td>差距不落后才做；3 向听起转亏，不足 10 张强做会又慢又易放炮</td>
                 </tr>
               </tbody>
             </table>
@@ -795,18 +886,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             <button type="button" class="practice-btn" @click="emit('practice', 'route')">
               去做「做牌路线」练习
             </button>
+            <span v-if="mastered('route')" class="tag tag--green">已掌握</span>
           </div>
         </section>
-      </template>
 
-      <!-- 第八章 打牌策略 -->
-      <template v-else>
-        <section v-for="group in strategyGroups" :key="group.level" class="block">
-          <h3 class="block-title">Lv.{{ group.level }} · {{ group.levelName }}</h3>
+        <section class="block">
+          <h3 class="block-title">高阶攻防：通行证 · 鸡牌 · 胡过 · 防守</h3>
           <div class="strategy-list">
-            <article v-for="s in group.items" :key="s.id" class="strategy-card">
+            <article v-for="s in curriculum.strategies" :key="s.id" class="strategy-card">
               <header class="strategy-head">
-                <span class="level-badge" :class="`level-badge--${group.level}`">{{ group.levelName }}</span>
+                <span class="level-badge" :class="`level-badge--${s.level}`">{{ s.levelName }}</span>
                 <h4>{{ s.title }}</h4>
               </header>
               <p class="pattern-summary">{{ s.summary }}</p>
@@ -1736,7 +1825,46 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 .case-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 10px;
+}
+
+.glossary,
+.tenpai-detail {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+}
+
+.glossary-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.glossary-head::after {
+  content: '展开 / 收起';
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--ink-dim);
+}
+
+.glossary-head b {
+  font-size: 13.5px;
+}
+
+.glossary-body,
+.tenpai-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 12px;
 }
 
 .practice-btn {

@@ -612,6 +612,8 @@ export interface CurriculumView {
   terms: TermView[]
   patterns: PatternLessonView[]
   waitShapes: WaitShapeView[]
+  /** 打牌地基（五搭子 / 先定将 / 好形愚形） */
+  basics: StrategyView[]
   strategies: StrategyView[]
   stats: LearnStatsView
   tenpaiStrategy: TenpaiStrategyView

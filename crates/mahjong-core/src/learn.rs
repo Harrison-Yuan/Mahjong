@@ -214,6 +214,9 @@ pub struct Curriculum {
     pub terms: Vec<Term>,
     pub patterns: Vec<PatternLesson>,
     pub wait_shapes: Vec<WaitShapeLesson>,
+    /// 打牌地基（五搭子 / 先定将 / 好形与愚形）
+    pub basics: Vec<StrategyLesson>,
+    /// 高阶攻防策略（通行证 / 鸡牌 / 胡过 / 防守）
     pub strategies: Vec<StrategyLesson>,
     pub stats: LearnStats,
     pub tenpai_strategy: TenpaiStrategyStats,
@@ -292,6 +295,7 @@ fn build_zhuaji_curriculum(profile: &VariantProfile) -> Curriculum {
         terms: build_terms(),
         patterns,
         wait_shapes: build_wait_shapes(),
+        basics: build_basics(),
         strategies: build_strategies(),
         stats: LearnStats {
             sample_hands: 100_000,
@@ -318,6 +322,7 @@ fn build_planned_curriculum(profile: &VariantProfile) -> Curriculum {
         terms: Vec::new(),
         patterns: Vec::new(),
         wait_shapes: Vec::new(),
+        basics: Vec::new(),
         strategies: Vec::new(),
         stats: LearnStats {
             sample_hands: 0,
@@ -414,9 +419,9 @@ fn build_planning_lessons(profile: &VariantProfile) -> Vec<StrategyLesson> {
             summary: "把起手牌快速归入四条主路线之一，是新手到进阶最重要的一步。",
             points: vec![
                 "平胡速攻（默认）：散牌多、2–4 向听，保持五搭子 + 两面，先下叫；占实战和牌 64.1%，也是其余路线的比较基准。",
-                "七对：起手 ≥5 对就把七对当目标，6 对即听；但顺其自然即可——专家口径实测锁死七对（拒绝碰牌）1 向听只是持平、3 向听亏 15 分，而按最快向听打本来就有约 14% 和成七对。",
+                "七对：起手 5 对（1 向听）只是顺路看一眼，6 对即听；不要为它拒绝碰牌——专家口径实测锁死七对 1 向听仅 +0.8 分/局持平、2 向听起每局亏 11~15 分，而按最快向听打本来就有约 14% 和成七对。",
                 "大对子：对子多且碰牌顺、已有 2–3 刻/对；5 番正好无豆可点胡。专家口径实测承诺做牌为负（-2 ~ -10 分/局），所以顺路做、不硬凑。",
-                "清一色：同花色 ≥10 张（专用 ≤2 向听、零滞后）是唯一可能微正的改做路线（+1.5~2 分/局）；3 向听起转负，4 向听以上强做每局亏 3~10 分。",
+                "清一色：同花色 ≥10 张（专用 ≤2 向听、零滞后）是唯一可能微正的改做路线（+1.5~2 分/局）；3 向听起转负（-1 分/局），4 向听以上强做每局亏 6~11 分。",
             ],
         },
         StrategyLesson {
@@ -431,19 +436,6 @@ fn build_planning_lessons(profile: &VariantProfile) -> Vec<StrategyLesson> {
                 "牌墙越薄越不该改做：实测后盘（牌墙 <20 张）强行做牌只会多付查叫与放炮，正溢价按剩余牌墙衰减。",
                 "听牌后不轻易换听：10 万局实测听牌未和场均仅 -2.20，未听牌 -16.17（鸡分 -9.69 是最大失血）。",
                 "进阶：同时保留两条路线（速度路线 + 大牌路线），等摸牌决定走哪条，不要提前锁死。",
-            ],
-        },
-        StrategyLesson {
-            id: "plan_zhuaji",
-            level: 4,
-            level_name: "捉鸡专属",
-            title: "通行证与鸡牌怎么影响做牌",
-            summary: "贵州捉鸡的做牌逻辑要叠加规则：通行证决定能否点胡，鸡牌决定听牌后的额外收益。",
-            points: vec![
-                "无通行证时平胡点胡不合法，只能自摸；做杠拿通行证后所有番型可点胡（实测有豆下叫和牌率 57.4%，无豆 31.6%）。",
-                "大对子（5 番）、单钓 / 七对（10 番）是无豆时的高价值目标，能绕开通行证限制；但要顺其自然，不为做牌牺牲速度。",
-                "鸡牌：听牌后鸡分才生效；留幺鸡 / 乌骨鸡是稳定收益，未听时亮鸡会包给听牌者；首张鸡有冲锋鸡收益也有责任鸡风险。",
-                "做牌优先级：能早下叫保听 > 有豆 / ≥5 番点胡 > 无豆平胡单靠自摸。",
             ],
         },
     ]
@@ -1251,7 +1243,7 @@ fn build_patterns() -> Vec<PatternLesson> {
             example: tiles(&[0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 9, 9, 10, 10]),
             example_win_tile: Tile(10),
             summary: "7 个对子成和，10 番。无需副露，6 对即听牌，是重要的“第二速度路线”。",
-            tips: "起手 5 对以上就把七对当目标，6 对即听；但按最快向听打即可，专家口径实测为七对锁死牌型（拒绝碰牌）1 向听只是持平（+0.8 分/局）、2–3 向听亏 11~15 分，而顺其自然本就有约 14%（1 向听）和成七对。含四归一即成龙七对（20 番）。",
+            tips: "起手 5 对（1 向听）才是顺路看一眼，6 对即听；不要为七对拒绝碰牌或拆好形——承诺成本见「做牌路线」。含四归一即成龙七对（20 番）。",
         },
         PatternLesson {
             fan_id: "da_dui_zi",
@@ -1284,7 +1276,7 @@ fn build_patterns() -> Vec<PatternLesson> {
             example: tiles(&[0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 4, 4]),
             example_win_tile: Tile(6),
             summary: "全部牌同一花色，10 番；常与七对 / 大对子 / 单钓叠加成 15–30 番大牌。",
-            tips: "起手同花色 10 张以上（清一色专用 ≤3 向听）才考虑改做：专家口径实测只有「3 向听且零滞后」的小桶微正（+2 分/局），一旦慢 1 步或到 4 向听以上，每局亏 3~10 分——对手会防守并抢速度，强做大牌比新手环境更亏。",
+            tips: "起手同花色 10 张以上才考虑改做，且专用向听须 ≤2 向听才可能微正（+1.5~2 分/局）；3 向听起转负，4 向听以上强做每局亏 6~11 分——对手会防守并抢速度，强做大牌比新手环境更亏。",
         },
         PatternLesson {
             fan_id: "long_qi_dui",
@@ -1373,7 +1365,7 @@ fn build_wait_shapes() -> Vec<WaitShapeLesson> {
             name: "两面听",
             example: tiles(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 13, 13]),
             description: "23 筒听 1 筒 / 4 筒：两种和牌张，理论最多 8 张，是最理想的好形听牌。",
-            tip: "优先把搭子做成两面；同向听时选两面听的打法，和牌率约是嵌张 / 边张的两倍。",
+            tip: "优先把搭子做成两面：理论张数约是嵌张 / 边张的两倍；但实战还要看番值与门槛——普通 4 张口约 30.0%，7–8 张约 36.9%，≤3 张的高番单钓口反而有 37.0%（见下叫数据）。",
             waits: Vec::new(),
             total_remaining: 0,
         },
@@ -1452,7 +1444,8 @@ fn build_wait_shapes() -> Vec<WaitShapeLesson> {
     out
 }
 
-fn build_strategies() -> Vec<StrategyLesson> {
+/// 打牌地基：先会看结构（五搭子 / 将 / 好形），再谈路线与高阶策略。
+fn build_basics() -> Vec<StrategyLesson> {
     vec![
         StrategyLesson {
             id: "five_blocks",
@@ -1490,19 +1483,12 @@ fn build_strategies() -> Vec<StrategyLesson> {
                 "保留 3–7 的中张搭子，它们更容易变成两面；1、2 与 8、9 的边搭价值最低。",
             ],
         },
-        StrategyLesson {
-            id: "speed_first",
-            level: 2,
-            level_name: "进阶",
-            title: "先下叫，再谈番数",
-            summary: "向听层级优先于进张，更优先于漂亮牌型：退一步向听去追大牌，长期和牌率会下降。",
-            points: vec![
-                "任何导致向听退步的弃牌都要有明确理由：专家口径实测只有清一色专用 ≤2 向听（零滞后）时，改做的承诺溢价才微正（+1.5~2 分/局）。",
-                "七对路线：起手 5 对以上把它当目标，6 对即听牌；但不要为它拒绝碰牌——顺其自然本就有约 14% 和成七对，锁死在 2 向听以上每局亏 11~15 分。",
-                "大对子路线：对子多、碰牌顺时顺路做；5 番正好可无豆点胡，但专家口径下承诺做牌为负（-2 ~ -10 分/局），不必硬凑。",
-                "清一色路线：同花色 10 张以上才值得改做，否则速度损失大于番数收益。",
-            ],
-        },
+    ]
+}
+
+/// 高阶攻防：通行证、鸡牌、胡/过期望、读牌防守。
+fn build_strategies() -> Vec<StrategyLesson> {
+    vec![
         StrategyLesson {
             id: "pass_strategy",
             level: 3,
@@ -1513,6 +1499,7 @@ fn build_strategies() -> Vec<StrategyLesson> {
                 "手里有暗杠 / 补杠机会时，先算杠后手牌是否仍不劣化向听；不劣化就果断杠。",
                 "对手打出你能杠的牌，优先评估点杠：拿到通行证 + 豆分，等于多一条点胡通路。",
                 "大对子（5 番）本身就能点胡，是没豆时带牌型过渡的高性价比目标。",
+                "做牌优先级：早下叫保听 > 有豆 / ≥5 番点胡 > 无豆平胡单靠自摸；实测有豆下叫和牌率 51.2%（点胡率 39.2%），无豆仅 33.0%（点胡率 11.7%）。",
             ],
         },
         StrategyLesson {
@@ -1576,7 +1563,8 @@ mod tests {
         assert!(c.terms.len() >= 20);
         assert!(c.patterns.len() >= 10);
         assert_eq!(c.wait_shapes.len(), 6);
-        assert!(c.strategies.len() >= 6);
+        assert!(c.basics.len() >= 3);
+        assert!(c.strategies.len() >= 4);
 
         let mut ids = HashSet::new();
         for t in &c.terms {
@@ -1627,7 +1615,7 @@ mod tests {
             assert!(wids.insert(w.id), "重复听牌形态 {}", w.id);
         }
         let mut sids = HashSet::new();
-        for s in &c.strategies {
+        for s in c.basics.iter().chain(c.strategies.iter()) {
             assert!(sids.insert(s.id), "重复策略 {}", s.id);
             assert!(!s.points.is_empty());
         }
@@ -1775,7 +1763,7 @@ mod tests {
         // 结论非空
         assert!(t.conclusions.len() >= 6);
         let planning = &c.planning_lessons;
-        assert!(planning.len() >= 4);
+        assert!(planning.len() >= 3);
         assert!(planning.iter().all(|p| !p.points.is_empty()));
     }
 
