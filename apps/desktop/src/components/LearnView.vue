@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import TileFace from './TileFace.vue'
 import {
   getCurriculum,
@@ -90,11 +90,41 @@ async function load() {
   }
 }
 
-onMounted(load)
+/* ---------- 桌面端：顺序阅读工作流 ---------- */
+const learnEl = ref<HTMLElement | null>(null)
+const chapterIndex = computed(() => CHAPTERS.findIndex((c) => c.key === chapter.value))
+const prevChapter = computed(() => CHAPTERS[chapterIndex.value - 1] ?? null)
+const nextChapter = computed(() => CHAPTERS[chapterIndex.value + 1] ?? null)
+
+function goChapter(delta: number) {
+  const i = chapterIndex.value + delta
+  if (i < 0 || i >= CHAPTERS.length) return
+  chapter.value = CHAPTERS[i].key
+  learnEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.metaKey || e.ctrlKey || e.altKey) return
+  const t = e.target as HTMLElement | null
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault()
+    goChapter(-1)
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault()
+    goChapter(1)
+  }
+}
+
+onMounted(() => {
+  void load()
+  window.addEventListener('keydown', onKeydown)
+})
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
-  <div class="learn">
+  <div class="learn" ref="learnEl">
     <section class="intro">
       <div>
         <p class="eyebrow">系统教学 · 由浅入深</p>
@@ -133,6 +163,10 @@ onMounted(load)
             <p>{{ curriculum.variant.stance }}</p>
           </div>
         </header>
+        <div class="fold">
+          <input id="fold-variant" class="fold-toggle" type="checkbox" />
+          <label class="fold-head" for="fold-variant">规则关键点 · 教学重点 · 专属策略</label>
+          <div class="fold-body">
         <div class="variant-grid">
           <div>
             <h4>规则关键点</h4>
@@ -177,6 +211,8 @@ onMounted(load)
             </div>
           </div>
         </details>
+          </div>
+        </div>
       </section>
 
       <!-- 第一章 术语 -->
@@ -336,7 +372,7 @@ onMounted(load)
         <section class="stats-card">
           <p class="tenpai-intro">
             基于 {{ curriculum.tenpaiStrategy.sampleHands }} 局（{{ curriculum.tenpaiStrategy.sampleSeats }} 个座位样本）
-            的四人启发式 Bot 自对弈：统计首次下叫时的听牌张数、种类、巡目、是否有豆，以及最终和牌率与净分。
+            的四人专家口径 Bot 自对弈：统计首次下叫时的听牌张数、种类、巡目、是否有豆，以及最终和牌率与净分。
           </p>
           <div class="conclusion-list">
             <div v-for="(c, i) in curriculum.tenpaiStrategy.conclusions" :key="i" class="conclusion">
@@ -781,6 +817,41 @@ onMounted(load)
           </div>
         </section>
       </template>
+
+      <nav class="chapter-nav" aria-label="章节翻页">
+        <button
+          type="button"
+          class="nav-btn"
+          :disabled="!prevChapter"
+          title="快捷键 ←"
+          @click="goChapter(-1)"
+        >
+          <span class="nav-arrow">←</span>
+          <span class="nav-text">
+            <b>{{ prevChapter ? prevChapter.title : '已是第一章' }}</b>
+            <span v-if="prevChapter" class="nav-sub">{{ prevChapter.subtitle }}</span>
+          </span>
+        </button>
+        <span class="nav-progress">
+          <b>{{ chapterIndex + 1 }} / {{ CHAPTERS.length }}</b>
+          <span class="nav-track">
+            <span class="nav-fill" :style="{ width: `${((chapterIndex + 1) / CHAPTERS.length) * 100}%` }" />
+          </span>
+        </span>
+        <button
+          type="button"
+          class="nav-btn nav-btn--next"
+          :disabled="!nextChapter"
+          title="快捷键 →"
+          @click="goChapter(1)"
+        >
+          <span class="nav-text">
+            <b>{{ nextChapter ? nextChapter.title : '已学完全部章节' }}</b>
+            <span v-if="nextChapter" class="nav-sub">{{ nextChapter.subtitle }}</span>
+          </span>
+          <span class="nav-arrow">→</span>
+        </button>
+      </nav>
     </template>
 
     <p v-else-if="loading" class="muted">正在准备教学内容…</p>
@@ -860,6 +931,122 @@ onMounted(load)
 
 .chapter-tab--active b {
   color: var(--gold);
+}
+
+/* 章节顺序翻页：读完一章直接跳下一章 */
+.chapter-nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+}
+
+.nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--card-border);
+  background: var(--card-soft);
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.nav-btn--next {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.nav-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.nav-btn:hover:not(:disabled) {
+  border-color: var(--gold);
+  background: var(--gold-bg);
+}
+
+.nav-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nav-text b {
+  font-size: 13px;
+}
+
+.nav-sub {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-dim);
+}
+
+.nav-arrow {
+  flex: none;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.nav-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ink-dim);
+}
+
+.nav-progress b {
+  color: var(--gold);
+  font-size: 13px;
+}
+
+.nav-track {
+  display: block;
+  width: 88px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.nav-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #c99b47, #e6c67c);
+}
+
+@media (max-width: 720px) {
+  .chapter-nav {
+    padding: 10px;
+    gap: 8px;
+  }
+  .nav-btn {
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+  .nav-text b {
+    font-size: 12px;
+  }
+  .nav-sub {
+    display: none;
+  }
+  .nav-track {
+    width: 54px;
+  }
 }
 
 .error {
@@ -1640,17 +1827,35 @@ onMounted(load)
   .intro {
     gap: 8px;
   }
-  .intro-title {
-    font-size: 19px;
+  .intro .eyebrow {
+    display: none;
   }
+  .intro-title {
+    margin: 0 0 2px;
+    font-size: 16px;
+  }
+  .intro-sub {
+    display: none;
+  }
+
+  /* 章节导航：一行横滑，直达目标章 */
   .chapter-tabs {
+    display: flex;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
     gap: 6px;
+    padding-bottom: 2px;
   }
   .chapter-tab {
-    padding: 9px 10px;
+    flex: 0 0 auto;
+    padding: 9px 12px;
+  }
+  .chapter-tab b {
+    font-size: 12.5px;
+    white-space: nowrap;
   }
   .chapter-tab span {
-    font-size: 11px;
+    display: none;
   }
   .term-grid {
     grid-template-columns: minmax(0, 1fr);

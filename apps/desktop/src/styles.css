@@ -108,3 +108,48 @@ label {
     transform: none !important;
   }
 }
+
+/* 全局折叠组件：桌面端内容常显；手机端默认收起、点一次展开。
+   结构：.fold > input.fold-toggle + label.fold-head + .fold-body */
+.fold-toggle,
+.fold-head {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .fold-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 11px 12px;
+    border-radius: 12px;
+    background: var(--card-soft);
+    border: 1px solid var(--card-border);
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--gold);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .fold-head::after {
+    content: '点击展开';
+    flex: none;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-dim);
+  }
+
+  .fold-body {
+    display: none;
+  }
+
+  .fold-toggle:checked ~ .fold-body {
+    display: block;
+  }
+
+  .fold-toggle:checked ~ .fold-head::after {
+    content: '点击收起';
+  }
+}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import TileFace from './TileFace.vue'
 import {
   answerDrill,
@@ -50,7 +50,12 @@ const stats = reactive<Record<DrillKindKey, ModeStats>>({
   route: { total: 0, correct: 0, streak: 0, bestStreak: 0 },
 })
 
+const feedbackEl = ref<HTMLElement | null>(null)
 const currentStats = computed(() => stats[kind.value])
+const selectedTileLabel = computed(() => {
+  const t = question.value?.tiles.find((x) => x.index === selectedTile.value)
+  return t?.label ?? ''
+})
 const accuracy = computed(() =>
   currentStats.value.total === 0
     ? 0
@@ -105,6 +110,9 @@ async function submitAnswer(answer: number) {
   try {
     const fb = await answerDrill(answer)
     feedback.value = fb
+    await nextTick()
+    // 手机上把“对/错 + 结论”滚到眼前，下一题按钮在底部操作坞随时可点
+    feedbackEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     const correct = !!(fb.shanten?.correct || fb.discard?.correct || fb.route?.correct)
     const s = stats[kind.value]
     s.total += 1
@@ -127,12 +135,63 @@ function selectTile(index: number) {
   selectedTile.value = selectedTile.value === index ? null : index
 }
 
+function moveSelection(delta: number) {
+  const tiles = question.value?.tiles ?? []
+  if (!tiles.length) return
+  const pos = tiles.findIndex((t) => t.index === selectedTile.value)
+  const next =
+    pos === -1 ? (delta > 0 ? 0 : tiles.length - 1) : (pos + delta + tiles.length) % tiles.length
+  selectedTile.value = tiles[next].index
+}
+
 function submitDiscard() {
   if (selectedTile.value === null) return
   void submitAnswer(selectedTile.value)
 }
 
-onMounted(loadQuestion)
+// 桌面端键盘流：数字键选项、左右键选牌、Enter 确认、N 换题
+function optionCount(): number {
+  if (answered.value || kind.value === 'discard') return 0
+  return kind.value === 'route' ? ROUTE_OPTIONS.length : SHANTEN_OPTIONS.length
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.metaKey || e.ctrlKey || e.altKey) return
+  const t = e.target as HTMLElement | null
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+  if (!question.value) return
+
+  const n = optionCount()
+  if (n && /^[1-9]$/.test(e.key)) {
+    const i = Number(e.key) - 1
+    if (i < n) {
+      e.preventDefault()
+      void submitAnswer(kind.value === 'route' ? ROUTE_OPTIONS[i].idx : SHANTEN_OPTIONS[i].bucket)
+    }
+    return
+  }
+  if (e.key === 'n' || e.key === 'N') {
+    e.preventDefault()
+    void loadQuestion()
+    return
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    if (answered.value) void loadQuestion()
+    else if (kind.value === 'discard' && selectedTile.value !== null) submitDiscard()
+    return
+  }
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && kind.value === 'discard') {
+    e.preventDefault()
+    moveSelection(e.key === 'ArrowLeft' ? -1 : 1)
+  }
+}
+
+onMounted(() => {
+  void loadQuestion()
+  window.addEventListener('keydown', onKeydown)
+})
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
@@ -184,8 +243,8 @@ onMounted(loadQuestion)
             <span class="pill pill--gold">连对 <b>{{ currentStats.streak }}</b></span>
             <span class="pill">最佳连对 <b>{{ currentStats.bestStreak }}</b></span>
           </div>
-          <button type="button" class="btn-ghost" :disabled="loading" @click="loadQuestion">
-            {{ question ? '换一题' : '加载中…' }}
+          <button type="button" class="btn-ghost" :disabled="loading" title="快捷键 N" @click="loadQuestion">
+            {{ question ? '换一题' : '加载中…' }} <kbd class="kbd">N</kbd>
           </button>
         </div>
 
@@ -222,7 +281,7 @@ onMounted(loadQuestion)
           <!-- 答题区：看向听 -->
           <div v-if="kind === 'shanten'" class="options">
             <button
-              v-for="opt in SHANTEN_OPTIONS"
+              v-for="(opt, oi) in SHANTEN_OPTIONS"
               :key="opt.bucket"
               type="button"
               class="option-btn"
@@ -234,6 +293,7 @@ onMounted(loadQuestion)
               :disabled="answered || loading"
               @click="submitAnswer(opt.bucket)"
             >
+              <kbd class="opt-kbd">{{ oi + 1 }}</kbd>
               <b>{{ opt.label }}</b>
               <span>{{ opt.desc }}</span>
             </button>
@@ -242,7 +302,7 @@ onMounted(loadQuestion)
           <!-- 答题区：做牌路线 -->
           <div v-else-if="kind === 'route'" class="route-options">
             <button
-              v-for="opt in ROUTE_OPTIONS"
+              v-for="(opt, oi) in ROUTE_OPTIONS"
               :key="opt.key"
               type="button"
               class="route-btn"
@@ -256,6 +316,7 @@ onMounted(loadQuestion)
               :disabled="answered || loading"
               @click="submitAnswer(opt.idx)"
             >
+              <kbd class="opt-kbd">{{ oi + 1 }}</kbd>
               <b>{{ opt.label }}</b>
               <span>{{ opt.desc }}</span>
             </button>
@@ -269,13 +330,20 @@ onMounted(loadQuestion)
               :disabled="selectedTile === null || answered || loading"
               @click="submitDiscard"
             >
-              打出这张
+              打出这张 <kbd v-if="selectedTile !== null" class="kbd">Enter</kbd>
             </button>
-            <span v-if="selectedTile === null && !answered" class="muted">先点击上方手牌选择要打出的牌</span>
+            <span v-if="selectedTile === null && !answered" class="muted">
+               先点击上方手牌选择要打出的牌<span class="kbd-only">（<kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd> 移动 · <kbd class="kbd">Enter</kbd> 打出）</span>
+             </span>
           </div>
 
           <!-- 反馈 -->
-          <div v-if="feedback" class="feedback" :class="isCorrect ? 'feedback--ok' : 'feedback--bad'">
+          <div
+            v-if="feedback"
+            ref="feedbackEl"
+            class="feedback"
+            :class="isCorrect ? 'feedback--ok' : 'feedback--bad'"
+          >
             <p class="feedback-title">
               {{ isCorrect ? '正确！' : '再想一想' }}
               <template v-if="shantenFeedback">
@@ -320,7 +388,10 @@ onMounted(loadQuestion)
               </div>
             </div>
 
-            <div v-if="shantenFeedback" class="decomp">
+            <div v-if="shantenFeedback" class="fold">
+              <input id="fold-decomp" class="fold-toggle" type="checkbox" />
+              <label class="fold-head" for="fold-decomp">这手牌怎么拆出来的（面子 · 搭子 · 将）</label>
+              <div v-if="shantenFeedback" class="decomp fold-body">
               <div class="decomp-row">
                 <span class="decomp-label">面子</span>
                 <div class="decomp-groups">
@@ -407,19 +478,16 @@ onMounted(loadQuestion)
                 </p>
               </div>
 
-              <p class="decomp-note">
-                怎么算：① 每个完整面子（顺子 / 刻子）使向听减 2；② 每个搭子（两面 / 嵌张 / 边张 / 对子搭）减
-                1；③ 有将牌再减 1。引擎枚举所有拆法，取向听最小的拆解（同分优先面子更多），代入公式 8 −
-                2×面子 − 搭子 − 将。
-              </p>
+                <p class="decomp-note">
+                  怎么算：① 每个完整面子（顺子 / 刻子）使向听减 2；② 每个搭子（两面 / 嵌张 / 边张 / 对子搭）减
+                  1；③ 有将牌再减 1。引擎枚举所有拆法，取向听最小的拆解（同分优先面子更多），代入公式 8 −
+                  2×面子 − 搭子 − 将。
+                </p>
+              </div>
             </div>
 
             <!-- 弃牌候选表 -->
             <div v-if="discardFeedback" class="candidates">
-              <div v-if="discardFeedback.shapeNotes.length" class="shape-notes">
-                <span class="shape-notes-title">手上的复合形（别拆中间张）</span>
-                <p v-for="(n, ni) in discardFeedback.shapeNotes" :key="`dshape-${ni}`">{{ n }}</p>
-              </div>
               <div class="candidate-head-row">
                 <span>最优弃牌</span>
                 <span class="best-chips">
@@ -433,7 +501,15 @@ onMounted(loadQuestion)
                   </span>
                 </span>
               </div>
-              <div class="table-wrap">
+              <div class="fold">
+                <input id="fold-discard" class="fold-toggle" type="checkbox" />
+                <label class="fold-head" for="fold-discard">逐张对比：打完向听 · 进张 · 复合形</label>
+                <div class="fold-body">
+                  <div v-if="discardFeedback.shapeNotes.length" class="shape-notes">
+                    <span class="shape-notes-title">手上的复合形（别拆中间张）</span>
+                    <p v-for="(n, ni) in discardFeedback.shapeNotes" :key="`dshape-${ni}`">{{ n }}</p>
+                  </div>
+                  <div class="table-wrap">
                 <table class="data-table">
                   <thead>
                     <tr>
@@ -477,11 +553,16 @@ onMounted(loadQuestion)
                     </tr>
                   </tbody>
                 </table>
+                  </div>
+                </div>
               </div>
             </div>
 
             <!-- 做牌路线评估表 -->
-            <div v-if="routeFeedback" class="candidates">
+            <div v-if="routeFeedback" class="candidates fold">
+              <input id="fold-route" class="fold-toggle" type="checkbox" />
+              <label class="fold-head" for="fold-route">四条路线对比（番值 · 向听 · 溢价）</label>
+              <div class="fold-body">
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
@@ -525,16 +606,17 @@ onMounted(loadQuestion)
                   </tbody>
                 </table>
               </div>
+              </div>
               <p class="route-note">
                 判定规则：目标牌型 = 不慢于最快向听里番值最高的路线；但「瞄准」不等于「锁死」——
-                只有自对弈实测的承诺溢价为正（清一色专用 3 向听以内）才值得为它放弃碰牌与速度，
-                七对在任何向听锁死都是亏的，顺其自然反而有更高的出现率。
+                专家口径实测的承诺溢价几乎全为负（只有清一色专用 ≤2 向听微正），
+                不值得为任何大牌放弃碰牌与速度，七对顺其自然反而有更高的出现率。
               </p>
             </div>
 
             <div class="feedback-actions">
-              <button type="button" class="act-btn" :disabled="loading" @click="loadQuestion">
-                下一题
+              <button type="button" class="act-btn" :disabled="loading" title="快捷键 Enter / N" @click="loadQuestion">
+                下一题 <kbd class="kbd">Enter</kbd>
               </button>
             </div>
           </div>
@@ -542,8 +624,11 @@ onMounted(loadQuestion)
       </section>
 
       <aside class="side">
-        <section class="side-card">
+        <section class="side-card fold">
           <h3>新手三步数向听</h3>
+          <input id="fold-side-shanten" class="fold-toggle" type="checkbox" />
+          <label class="fold-head" for="fold-side-shanten">新手三步数向听</label>
+          <div class="fold-body">
           <ol class="steps">
             <li>
               <b>数面子</b>：手里的顺子、刻子（碰 / 杠也算）各算 1 组，记为 m。
@@ -562,10 +647,14 @@ onMounted(loadQuestion)
             <li>先数完整面子，再看搭子；不要先纠结打哪张，结构看清了答案自然出来。</li>
             <li>有 4 对以上时再考虑七对路线（练习里先只出标准型题目）。</li>
           </ul>
+          </div>
         </section>
 
-        <section v-if="kind === 'route'" class="side-card">
+        <section v-if="kind === 'route'" class="side-card fold">
           <h3>做牌三步法</h3>
+          <input id="fold-side-route" class="fold-toggle" type="checkbox" />
+          <label class="fold-head" for="fold-side-route">做牌三步法</label>
+          <div class="fold-body">
           <ol class="steps">
             <li><b>看结构</b>：对子多 → 七对 / 大对子；同花色多 → 清一色；散牌 → 平胡速攻。</li>
             <li><b>算差距</b>：目标牌型的专用向听不能比最快向听慢，否则先放弃（本练习按此判定目标）。</li>
@@ -573,25 +662,55 @@ onMounted(loadQuestion)
               只有实测溢价为正才值得改做。</li>
           </ol>
           <ul class="tips">
-            <li><b>七对</b>：起手 ≥5 对就把七对当目标，但<b>不要为它拒绝碰牌</b>：实测锁死七对每局亏
-              4~14 分，而顺其自然本就有 25%（1 向听）的出现率；已 6 对听牌时才是真的做七对。</li>
-            <li><b>大对子</b>：承诺做牌基本持平（-0.5 ~ +2 分/局）；碰牌顺就做，别为它硬拆两面。</li>
-            <li><b>清一色</b>：唯一实测值得改做的路线，但要专用 ≤3 向听（同花色 ≥10 张）才有正溢价，
-              4 向听以上强做每局亏 2~8 分。</li>
+            <li><b>七对</b>：起手 ≥5 对就把七对当目标，但<b>不要为它拒绝碰牌</b>：专家口径实测锁死七对 1 向听只是持平、2 向听起每局亏
+              11~15 分，而顺其自然本就有 14%（1 向听）的出现率；已 6 对听牌时才是真的做七对。</li>
+            <li><b>大对子</b>：专家口径下承诺做牌同样亏（-2 ~ -10 分/局）；碰牌顺就顺势做，别为它硬拆两面。</li>
+            <li><b>清一色</b>：唯一可能微正的路线，但只有专用 ≤2 向听（同花色 ≥10 张、零滞后）才有 +1.5~2 分/局，
+              3 向听起转负，4 向听以上强做每局亏 3~10 分。</li>
             <li><b>捉鸡</b>：能早下叫保听 > 有豆 / ≥5 番点胡 > 无豆平胡单靠自摸。</li>
           </ul>
+          </div>
         </section>
 
-        <section v-else class="side-card">
+        <section v-else class="side-card fold">
           <h3>快速下叫口诀</h3>
+          <input id="fold-side-discard" class="fold-toggle" type="checkbox" />
+          <label class="fold-head" for="fold-side-discard">快速下叫口诀</label>
+          <div class="fold-body">
           <ul class="tips">
             <li><b>向听优先</b>：先保证打完后向听最小，再比进张。</li>
             <li><b>同向听比进张</b>：有效牌剩余张数越多，下叫和和牌概率越高（两面约 8 张，嵌张 / 边张 / 双碰 4 张）。</li>
             <li><b>小口诀</b>：先打孤张和边张，留住中张与两面；对子多了看七对，碰牌多了看大对子。</li>
             <li><b>无豆提醒</b>：捉鸡无通行证时平胡只能自摸，能杠就杠，或做 ≥5 番牌型（大对子 / 单钓 / 七对）。</li>
           </ul>
+          </div>
         </section>
       </aside>
+    </div>
+
+    <!-- 手机底部操作坞：答题确认 / 下一题永远在拇指区 -->
+    <div class="drill-dock" :class="{ 'drill-dock--show': answered || kind === 'discard' }">
+      <button
+        v-if="answered"
+        type="button"
+        class="act-btn dock-btn"
+        :disabled="loading"
+        @click="loadQuestion"
+      >
+        下一题 →
+      </button>
+      <template v-else>
+        <button
+          v-if="selectedTile !== null"
+          type="button"
+          class="act-btn dock-btn"
+          :disabled="loading"
+          @click="submitDiscard"
+        >
+          打出 {{ selectedTileLabel }}
+        </button>
+        <span v-else class="dock-hint">点击上方手牌，选择要打出的一张</span>
+      </template>
     </div>
   </div>
 </template>
@@ -1178,6 +1297,60 @@ onMounted(loadQuestion)
   justify-content: flex-end;
 }
 
+.drill-dock {
+  display: none;
+}
+
+/* 桌面端键位角标：手机上不显示 */
+.kbd,
+.opt-kbd,
+.kbd-only {
+  display: none;
+}
+
+@media (min-width: 721px) {
+  .kbd,
+  .opt-kbd {
+    display: inline-block;
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 2px 5px;
+    border-radius: 5px;
+    border: 1px solid var(--card-border);
+    border-bottom-width: 2px;
+    background: var(--card-soft);
+    color: var(--ink-dim);
+  }
+
+  .kbd-only {
+    display: inline;
+  }
+
+  .btn-ghost .kbd,
+  .act-btn .kbd {
+    background: rgba(255, 255, 255, 0.6);
+    color: #4a3510;
+  }
+
+  .option-btn,
+  .route-btn {
+    position: relative;
+  }
+
+  .opt-kbd {
+    position: absolute;
+    top: 6px;
+    left: 7px;
+  }
+
+  .option-btn,
+  .route-btn {
+    padding-top: 24px;
+  }
+}
+
 .side {
   display: flex;
   flex-direction: column;
@@ -1226,16 +1399,80 @@ onMounted(loadQuestion)
   }
 }
 
+/* 双栏时口诀栏吸顶，答题与讲解同时在场 */
+@media (min-width: 1001px) {
+  .side {
+    position: sticky;
+    top: 14px;
+    max-height: calc(100vh - 28px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  /* 14 张牌一行排开，选弃牌时能整体比较 */
+  .hand {
+    --tile-l: 46px;
+    gap: 4px;
+  }
+}
+
 @media (max-width: 720px) {
   .drill {
     gap: 10px;
+    padding-bottom: 92px;
   }
   .drill-head {
     align-items: stretch;
-    gap: 8px;
+    gap: 6px;
+  }
+  .drill-head .eyebrow,
+  .drill-sub {
+    display: none;
   }
   .drill-title {
-    font-size: 19px;
+    margin: 2px 0 8px;
+    font-size: 16px;
+  }
+
+  /* 高频按钮沉到拇指区；卡内重复入口隐藏 */
+  .discard-submit,
+  .feedback-actions {
+    display: none;
+  }
+  .drill-dock--show {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(52px + var(--safe-bottom));
+    z-index: 35;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: rgba(253, 250, 242, 0.97);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--card-border);
+  }
+  .dock-btn {
+    flex: 1;
+    max-width: 420px;
+    min-height: 46px;
+    font-size: 15px;
+  }
+  .dock-hint {
+    font-size: 12.5px;
+    color: var(--ink-dim);
+  }
+
+  /* 提示卡默认收起，h3 由折叠头代替 */
+  .side-card h3 {
+    display: none;
+  }
+  .fold-body .tips,
+  .fold-body .steps {
+    margin-top: 8px;
   }
   .mode-tabs {
     display: flex;

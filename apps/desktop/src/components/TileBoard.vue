@@ -217,6 +217,14 @@ const sides = computed(() => [
   max-width: 100%;
 }
 
+/* 宽屏：本家 13 张手牌一行排开，与右侧分析栏同时看清 */
+@media (min-width: 1121px) {
+  .hand--large {
+    --tile-l: 48px;
+    gap: 4px;
+  }
+}
+
 .hand-hidden {
   font-size: 12px;
   color: #465247;
@@ -310,21 +318,24 @@ const sides = computed(() => [
   }
 }
 
-/* 手机：四家牌桌改成纵向单列，先看对家与牌墙，再看上下家，最后本家手牌 */
+/* 手机：先看本家手牌（高频），再看牌墙与对家，上下家并排一行省空间 */
 @media (max-width: 720px) {
   .board {
     grid-template-areas:
-      'top'
-      'center'
-      'left'
-      'right'
-      'bottom';
-    grid-template-columns: minmax(0, 1fr);
+      'bottom bottom'
+      'center center'
+      'top top'
+      'left right';
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: auto;
     min-height: auto;
     padding: 12px 10px 14px;
     gap: 8px;
     border-radius: 16px;
+  }
+
+  .seat--bottom {
+    gap: 8px;
   }
 
   .seat {

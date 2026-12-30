@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import TileFace from './TileFace.vue'
 import {
   getPlayCoach,
@@ -267,28 +267,151 @@ function actionButtonClass(type: string): string {
   if (type === 'pass') return 'act-btn act-btn--ghost'
   return 'act-btn act-btn--primary'
 }
+
+/* ---------- 桌面端键盘流 ---------- */
+
+// 可直接回车执行的动作优先级：先处理能立刻得分的 claim 动作
+const CLAIM_PRIORITY = ['win', 'gang_ming', 'gang_an', 'gang_bu', 'peng', 'declare_ting', 'pass']
+
+function selectableOrder(): number[] {
+  const seen = new Set<number>()
+  const out: number[] = []
+  for (const t of self.value?.hand ?? []) {
+    if (selectableTiles.value.has(t.index) && !seen.has(t.index)) {
+      seen.add(t.index)
+      out.push(t.index)
+    }
+  }
+  return out
+}
+
+function moveSelection(delta: number) {
+  const list = selectableOrder()
+  if (!list.length) return
+  const pos = list.indexOf(selectedTile.value ?? -1)
+  const next =
+    pos === -1 ? (delta > 0 ? 0 : list.length - 1) : (pos + delta + list.length) % list.length
+  selectedTile.value = list[next]
+}
+
+function topSpecial(): ActionOption | null {
+  for (const k of CLAIM_PRIORITY) {
+    const found = specialActions.value.find((a) => a.type === k)
+    if (found) return found
+  }
+  return specialActions.value[0] ?? null
+}
+
+function confirmSelected() {
+  if (loading.value || !humanTurn.value) return
+  const sel = selectedOptions.value
+  if (sel.length) {
+    void runAction(sel[0].action)
+    return
+  }
+  if (discardOptions.value.length === 1) {
+    void runAction(discardOptions.value[0].action)
+    return
+  }
+  const sp = topSpecial()
+  if (sp) void runAction(sp.action)
+}
+
+// H：直接把这一手交给教练，用于快速跑通牌局节奏
+function adoptCoach() {
+  if (loading.value || !humanTurn.value) return
+  const advice = coach.value
+  if (!advice) {
+    confirmSelected()
+    return
+  }
+  if (advice.action === 'discard') {
+    for (const t of advice.recommendedTiles) {
+      const opt = discardByTile.value.get(t.index) ?? tingByTile.value.get(t.index)
+      if (opt) {
+        void runAction(opt.action)
+        return
+      }
+    }
+  }
+  const match = specialActions.value.find((a) =>
+    advice.action === 'gang' ? a.type.startsWith('gang') : a.type === advice.action,
+  )
+  if (match) {
+    void runAction(match.action)
+    return
+  }
+  if (discardOptions.value.length === 1) void runAction(discardOptions.value[0].action)
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.metaKey || e.ctrlKey || e.altKey) return
+  const t = e.target as HTMLElement | null
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+
+  if (e.key === 'r' || e.key === 'R') {
+    e.preventDefault()
+    void onNewGame()
+    return
+  }
+  if (e.key === 'c' || e.key === 'C') {
+    coachEnabled.value = !coachEnabled.value
+    return
+  }
+  if (settlement.value) {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      void onNewGame()
+    }
+    return
+  }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    if (humanTurn.value) {
+      e.preventDefault()
+      moveSelection(e.key === 'ArrowLeft' ? -1 : 1)
+    }
+    return
+  }
+  if (e.key === 'h' || e.key === 'H') {
+    e.preventDefault()
+    adoptCoach()
+    return
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    confirmSelected()
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
   <div class="play">
     <header class="play-head">
       <div class="meta-row" v-if="state">
-        <span class="chip">种子 <b>{{ state.seed }}</b></span>
+        <span class="chip chip--seed">种子 <b>{{ state.seed }}</b></span>
         <span class="chip">庄家 <b>{{ seatName(state.dealer) }}</b></span>
         <span class="chip">牌墙 <b>{{ state.wallRemaining }}</b> 张</span>
         <span class="chip">连庄 <b>{{ state.lianZhuang }}</b></span>
         <span class="chip chip--rule">{{ state.rulesetName }}</span>
       </div>
       <div class="head-actions">
+        <span class="kbd-strip">
+          <kbd class="kbd">←</kbd><kbd class="kbd">→</kbd> 选牌 · <kbd class="kbd">Enter</kbd> 出牌 ·
+          <kbd class="kbd">H</kbd> 采纳教练 · <kbd class="kbd">C</kbd> 教练开关 · <kbd class="kbd">R</kbd> 重开
+        </span>
         <button
           type="button"
           class="btn-ghost"
           :class="{ 'btn-ghost--on': coachEnabled }"
+          title="快捷键 C"
           @click="coachEnabled = !coachEnabled"
         >
           教练提示：{{ coachEnabled ? '开' : '关' }}
         </button>
-        <button class="btn" type="button" :disabled="loading" @click="onNewGame">
+        <button class="btn" type="button" :disabled="loading" title="快捷键 R" @click="onNewGame">
           {{ loading ? '处理中…' : '重新开局' }}
         </button>
       </div>
@@ -300,6 +423,8 @@ function actionButtonClass(type: string): string {
       {{ lastEval.text }}
     </p>
 
+    <div class="cockpit" :class="{ 'cockpit--solo': !coachEnabled }">
+      <aside v-if="coachEnabled" class="cockpit-side">
     <section v-if="coachEnabled && coach" class="coach">
       <header class="coach-head">
         <div>
@@ -348,6 +473,13 @@ function actionButtonClass(type: string): string {
         <p v-for="(n, ni) in coach.shapeNotes" :key="`shape-${ni}`">{{ n }}</p>
       </div>
 
+      <div
+        v-if="coach.moves.length || coach.effectiveDraws.length || coach.routeChances.length"
+        class="fold"
+      >
+        <input id="fold-coach" class="fold-toggle" type="checkbox" />
+        <label class="fold-head" for="fold-coach">为什么这么打 · 逐张进张 / 危险对比</label>
+        <div class="fold-body">
       <div v-if="coach.moves.length" class="coach-moves">
         <table class="coach-table">
           <thead>
@@ -442,12 +574,16 @@ function actionButtonClass(type: string): string {
       </div>
 
       <p class="coach-basis">{{ coach.winChanceBasis }}</p>
+        </div>
+      </div>
     </section>
 
     <section
       v-if="coachEnabled && (coach?.memory.length || tableRead?.memory.length)"
-      class="memory"
+      class="memory fold"
     >
+      <input id="fold-memory" class="fold-toggle" type="checkbox" />
+      <label class="fold-head" for="fold-memory">本局关键记忆：安全牌 · 雷区 · 报听（{{ memoryItems.length }} 条）</label>
       <header class="reads-head">
         <div>
           <p class="eyebrow">记这几条就够 · 负担最低、最影响胜率</p>
@@ -455,6 +591,7 @@ function actionButtonClass(type: string): string {
         </div>
         <span class="muted">{{ memorySummary }}</span>
       </header>
+      <div class="fold-body">
       <div class="memory-grid">
         <article v-for="(m, mi) in memoryItems" :key="`${m.kind}-${mi}`" class="memory-card">
           <div class="memory-head">
@@ -479,9 +616,12 @@ function actionButtonClass(type: string): string {
         推断逻辑：记「谁已报听 / 接近听牌」→ 打它牌河出现过的牌（熟张）；记「哪一色它几乎没打过」→ 那色生张别送；
         记「全场现物」→ 三家都打过的牌绝对安全。其余牌河细节交给教练，不需要背。
       </p>
+      </div>
     </section>
 
-    <section v-if="coachEnabled && tableRead && tableRead.opponents.length" class="reads">
+    <section v-if="coachEnabled && tableRead && tableRead.opponents.length" class="reads fold">
+      <input id="fold-reads" class="fold-toggle" type="checkbox" />
+      <label class="fold-head" for="fold-reads">读牌：谁在听牌 · 该防哪色（巡目进度 {{ tableRead.stage }}%）</label>
       <header class="reads-head">
         <div>
           <p class="eyebrow">牌桌读牌 · 依据公开牌面推断</p>
@@ -489,6 +629,7 @@ function actionButtonClass(type: string): string {
         </div>
         <span class="muted">巡目进度 {{ tableRead.stage }}%（越高风险越需要防）</span>
       </header>
+      <div class="fold-body">
       <div class="reads-grid">
         <article
           v-for="r in tableRead.opponents"
@@ -519,8 +660,11 @@ function actionButtonClass(type: string): string {
       <p class="read-legend muted">
         推断只看牌河与副露：某花色几乎不打 = 可能在收集；碰杠越多 = 听牌越近；打过过的牌（熟张）相对安全。
       </p>
+      </div>
     </section>
+      </aside>
 
+      <div class="cockpit-main">
     <div v-if="state" class="play-grid">
       <section
         class="pseat pseat--top"
@@ -718,7 +862,7 @@ function actionButtonClass(type: string): string {
               :disabled="loading"
               @click="runAction(o.action)"
             >
-              {{ o.label }}
+              {{ o.label }}<kbd v-if="o.type !== 'declare_ting'" class="kbd">Enter</kbd>
             </button>
           </template>
 
@@ -726,7 +870,7 @@ function actionButtonClass(type: string): string {
             v-if="discardOptions.length > 1 && !selectedOptions.length"
             class="hint muted"
           >
-            点击手牌选择要打出的牌
+            点击手牌选择要打出的牌<span class="kbd-strip">（<kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd> 移动 · <kbd class="kbd">Enter</kbd> 打出 · <kbd class="kbd">H</kbd> 交给教练）</span>
           </span>
         </div>
       </section>
@@ -803,6 +947,8 @@ function actionButtonClass(type: string): string {
         </div>
       </div>
     </section>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -811,6 +957,105 @@ function actionButtonClass(type: string): string {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* 桌面驾驶舱：左边牌桌常驻，右边教练 / 记忆 / 读牌独立滚动并吸顶 */
+.cockpit {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 0.85fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.cockpit--solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cockpit-main {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cockpit-side {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  /* 与牌桌同屏：教练栏自己滚动，牌桌始终留在视野里 */
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+
+@media (max-width: 1120px) {
+  .cockpit {
+    display: flex;
+    flex-direction: column;
+  }
+  .cockpit-main {
+    order: 1;
+  }
+  .cockpit-side {
+    order: 2;
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+/* 宽屏下 14 张手牌排成一行，出牌决策不用在两行之间来回找 */
+@media (min-width: 1121px) {
+  .hand--large {
+    --tile-l: 46px;
+    gap: 4px;
+  }
+}
+
+.kbd,
+.kbd-strip {
+  display: none;
+}
+
+@media (min-width: 721px) {
+  .kbd {
+    display: inline-block;
+    margin-left: 4px;
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 2px 5px;
+    border-radius: 5px;
+    border: 1px solid var(--card-border);
+    border-bottom-width: 2px;
+    background: var(--card-soft);
+    color: var(--ink-dim);
+  }
+
+  .act-btn .kbd {
+    background: rgba(255, 255, 255, 0.6);
+    color: #4a3510;
+  }
+
+  .kbd-strip {
+    display: inline;
+    font-size: 11.5px;
+    color: var(--ink-dim);
+  }
+
+  .head-actions .kbd-strip {
+    margin-right: auto;
+  }
 }
 
 .play-head {
@@ -1846,6 +2091,57 @@ function actionButtonClass(type: string): string {
 @media (max-width: 720px) {
   .play {
     gap: 10px;
+    padding-bottom: 88px;
+  }
+
+  /* 高频优先：牌桌与结算在前，教练深度内容在后 */
+  .cockpit,
+  .cockpit-main,
+  .cockpit-side {
+    display: contents;
+  }
+
+  .play-grid {
+    order: 1;
+  }
+  .settle {
+    order: 2;
+  }
+  .coach {
+    order: 3;
+  }
+  .memory {
+    order: 4;
+  }
+  .reads {
+    order: 5;
+  }
+
+  .chip--seed {
+    display: none;
+  }
+  /* 折叠头已带标题，桌面端的区块头在手机上收起 */
+  .memory .reads-head,
+  .reads .reads-head {
+    display: none;
+  }
+
+  /* 出牌 / 碰杠胡 / 过 —— 固定在拇指区，每手必点不用再找 */
+  .actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(52px + var(--safe-bottom));
+    z-index: 36;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 12px;
+    background: rgba(253, 250, 242, 0.97);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--card-border);
   }
 
   .play-head {
@@ -1957,6 +2253,13 @@ function actionButtonClass(type: string): string {
     padding: 12px 8px 14px;
     gap: 8px;
     border-radius: 16px;
+    /* 高频优先：本家手牌置顶，牌墙次之，上/下家并排一行 */
+    grid-template-areas:
+      'bottom bottom'
+      'center center'
+      'top top'
+      'left right';
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
   .pseat {

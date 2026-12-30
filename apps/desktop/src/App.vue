@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AnalysisPanel from './components/AnalysisPanel.vue'
 import DrillView from './components/DrillView.vue'
 import LearnView from './components/LearnView.vue'
@@ -18,7 +18,22 @@ const SEAT_NAMES = ['本家', '下家', '对家', '上家']
 
 type Mode = 'learn' | 'drill' | 'analyze' | 'play'
 
+const MODES: Mode[] = ['learn', 'drill', 'analyze', 'play']
+const MODE_NAMES: Record<Mode, string> = {
+  learn: '系统教学',
+  drill: '专项练习',
+  analyze: '随机牌局分析',
+  play: '对局演练',
+}
+const MODE_SHORT: Record<Mode, string> = {
+  learn: '教学',
+  drill: '练习',
+  analyze: '牌局',
+  play: '对局',
+}
+
 const mode = ref<Mode>('analyze')
+const showKeys = ref(false)
 const drillKind = ref<DrillKindKey>('shanten')
 
 function openDrill(kind: DrillKindKey = 'shanten') {
@@ -69,7 +84,42 @@ onMounted(async () => {
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   }
+  window.addEventListener('keydown', onGlobalKey)
 })
+
+onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey))
+
+// 桌面端全局键位：Alt+1..4 切模式、? 看快捷键、当前模式内的动作键由各自的视图组件处理
+function onGlobalKey(e: KeyboardEvent) {
+  if (e.metaKey || e.ctrlKey) return
+  const t = e.target as HTMLElement | null
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+
+  if (e.altKey) {
+    const idx = ['1', '2', '3', '4'].indexOf(e.key)
+    if (idx >= 0) {
+      e.preventDefault()
+      mode.value = MODES[idx]
+    }
+    return
+  }
+  if (e.key === 'Escape') {
+    showKeys.value = false
+    return
+  }
+  if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+    e.preventDefault()
+    showKeys.value = !showKeys.value
+    return
+  }
+  if (mode.value !== 'analyze') return
+  if (e.key === 'n' || e.key === 'N') {
+    e.preventDefault()
+    void onNewRound()
+  } else if (e.key === 'o' || e.key === 'O') {
+    showOthers.value = !showOthers.value
+  }
+}
 </script>
 
 <template>
@@ -85,52 +135,74 @@ onMounted(async () => {
       <div class="actions">
         <nav class="mode-tabs" aria-label="模式切换">
           <button
+            v-for="(m, i) in MODES"
+            :key="m"
             type="button"
             class="mode-tab"
-            :class="{ 'mode-tab--active': mode === 'learn' }"
-            @click="mode = 'learn'"
+            :class="{ 'mode-tab--active': mode === m }"
+            :title="`Alt+${i + 1} 切换到${MODE_NAMES[m]}`"
+            @click="mode = m"
           >
-            系统教学
-          </button>
-          <button
-            type="button"
-            class="mode-tab"
-            :class="{ 'mode-tab--active': mode === 'drill' }"
-            @click="mode = 'drill'"
-          >
-            专项练习
-          </button>
-          <button
-            type="button"
-            class="mode-tab"
-            :class="{ 'mode-tab--active': mode === 'analyze' }"
-            @click="mode = 'analyze'"
-          >
-            随机牌局分析
-          </button>
-          <button
-            type="button"
-            class="mode-tab"
-            :class="{ 'mode-tab--active': mode === 'play' }"
-            @click="mode = 'play'"
-          >
-            对局演练
+            <span class="tab-full">{{ MODE_NAMES[m] }}</span><span class="tab-short">{{ MODE_SHORT[m] }}</span>
+            <kbd class="tab-kbd">Alt {{ i + 1 }}</kbd>
           </button>
         </nav>
         <template v-if="mode === 'analyze'">
-          <label class="toggle">
+          <label class="toggle" title="快捷键 O：显示 / 隐藏其他三家手牌">
             <input v-model="showOthers" type="checkbox" />
             <span>显示其他三家</span>
           </label>
-          <button class="btn" type="button" :disabled="loading" @click="onNewRound">
-            {{ loading ? '发牌中…' : '随机发牌' }}
+          <button class="btn" type="button" :disabled="loading" title="快捷键 N" @click="onNewRound">
+            {{ loading ? '发牌中…' : '随机发牌' }} <kbd class="btn-kbd">N</kbd>
           </button>
         </template>
+        <button
+          type="button"
+          class="keys-entry"
+          title="查看全部快捷键"
+          @click="showKeys = !showKeys"
+        >
+          ⌨ 快捷键
+        </button>
       </div>
     </header>
 
+    <div v-if="showKeys" class="keys-modal" role="dialog" aria-label="快捷键" @click.self="showKeys = false">
+      <div class="keys-card">
+        <header class="keys-head">
+          <h3>键盘操作一览</h3>
+          <button type="button" class="keys-close" aria-label="关闭" @click="showKeys = false">×</button>
+        </header>
+        <dl class="keys-list">
+          <div class="keys-group">
+            <dt>全局</dt>
+            <dd><kbd>Alt</kbd><kbd>1</kbd>–<kbd>4</kbd> 切换教学 / 练习 / 牌局 / 对局</dd>
+            <dd><kbd>?</kbd> 打开或收起本面板 · <kbd>Esc</kbd> 收起</dd>
+          </div>
+          <div class="keys-group">
+            <dt>随机牌局分析</dt>
+            <dd><kbd>N</kbd> 换一副新牌 · <kbd>O</kbd> 显示 / 隐藏其他三家</dd>
+          </div>
+          <div class="keys-group">
+            <dt>系统教学</dt>
+            <dd><kbd>←</kbd><kbd>→</kbd> 上一章 / 下一章</dd>
+          </div>
+          <div class="keys-group">
+            <dt>专项练习</dt>
+            <dd><kbd>1</kbd>–<kbd>5</kbd> 选择答案 · <kbd>←</kbd><kbd>→</kbd> 在手牌间移动</dd>
+            <dd><kbd>Enter</kbd> 打出选中牌 / 看下一题 · <kbd>N</kbd> 换一题</dd>
+          </div>
+          <div class="keys-group">
+            <dt>对局演练</dt>
+            <dd><kbd>←</kbd><kbd>→</kbd> 选牌 · <kbd>Enter</kbd> 执行（出牌 / 碰杠胡 / 再来一局）</dd>
+            <dd><kbd>H</kbd> 直接采纳教练推荐 · <kbd>C</kbd> 教练提示开关 · <kbd>R</kbd> 重新开局</dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+
     <section v-if="mode === 'analyze' && table" class="meta">
-      <span class="chip">种子 <b>{{ table.seed }}</b></span>
+      <span class="chip chip--seed">种子 <b>{{ table.seed }}</b></span>
       <span class="chip">庄家 <b>{{ seatName(table.dealer) }}</b></span>
       <span class="chip">手牌共 <b>{{ totalTiles }}</b> 张</span>
       <span class="chip chip--rule">{{ table.rulesetName }}</span>
@@ -148,7 +220,7 @@ onMounted(async () => {
       <template v-else-if="mode === 'analyze'">
         <div v-if="table" class="workspace">
           <TileBoard :table="table" :show-others="showOthers" />
-          <AnalysisPanel v-if="analysis" :analysis="analysis" />
+          <AnalysisPanel v-if="analysis" class="analysis-col" :analysis="analysis" />
         </div>
         <div v-else class="empty">正在准备牌局…</div>
       </template>
@@ -258,6 +330,10 @@ onMounted(async () => {
 .mode-tab--active {
   background: linear-gradient(180deg, #f0d28c, #c99b47);
   color: #2c1d04;
+}
+
+.tab-short {
+  display: none;
 }
 
 .toggle {
@@ -387,6 +463,164 @@ onMounted(async () => {
   opacity: 0.6;
 }
 
+/* ---------- 桌面端键盘流 ---------- */
+kbd {
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--card-border);
+  border-bottom-width: 2px;
+  background: var(--card);
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+
+.mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tab-kbd,
+.keys-entry {
+  display: none;
+}
+
+@media (min-width: 1121px) {
+  .tab-kbd {
+    display: inline-block;
+    background: rgba(255, 255, 255, 0.5);
+    border-color: rgba(120, 90, 40, 0.18);
+  }
+
+  .mode-tab--active .tab-kbd {
+    background: rgba(255, 255, 255, 0.6);
+    color: #4a3510;
+  }
+
+  .keys-entry {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--card-border);
+    background: var(--card);
+    color: var(--ink-dim);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .keys-entry:hover {
+    border-color: var(--gold-border);
+    color: var(--gold);
+  }
+}
+
+.btn-kbd {
+  background: rgba(255, 255, 255, 0.55);
+  border-color: rgba(120, 90, 40, 0.22);
+  color: #4a3510;
+}
+
+/* 分析栏吸顶：换牌时结论始终在眼前 */
+.analysis-col {
+  position: sticky;
+  top: 14px;
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+@media (max-width: 1120px) {
+  .analysis-col {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+.keys-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(38, 32, 20, 0.42);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.keys-card {
+  width: min(560px, 100%);
+  max-height: min(80vh, 620px);
+  overflow-y: auto;
+  padding: 18px 20px;
+  border-radius: 18px;
+  background: var(--card);
+  border: 1px solid var(--gold-border);
+  box-shadow: 0 18px 48px rgba(60, 45, 15, 0.28);
+}
+
+.keys-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.keys-head h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.keys-close {
+  border: 1px solid var(--card-border);
+  background: var(--card-soft);
+  color: var(--ink-dim);
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.keys-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.keys-group {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 4px 10px;
+  align-items: baseline;
+}
+
+.keys-group dt {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.keys-group dd {
+  margin: 0;
+  grid-column: 2;
+  font-size: 12.5px;
+  line-height: 1.9;
+  color: var(--ink-dim);
+}
+
 /* 手机：模式切换固定在底部，正文让出底部安全区，其余单列排布 */
 @media (max-width: 720px) {
   .app {
@@ -409,11 +643,23 @@ onMounted(async () => {
   }
 
   .brand h1 {
-    font-size: 17px;
+    font-size: 15px;
   }
 
   .brand p {
-    font-size: 11.5px;
+    display: none;
+  }
+
+  .chip--seed {
+    display: none;
+  }
+
+  .tab-short {
+    display: inline;
+  }
+
+  .tab-full {
+    display: none;
   }
 
   .actions {
