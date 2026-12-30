@@ -567,11 +567,40 @@ export function getCurriculum(): Promise<CurriculumView> {
 
 // ── 专项练习 ──────────────────────────────────────────────────────
 
-export type DrillKindKey = 'shanten' | 'discard' | 'route'
+export type DrillKindKey = 'shanten' | 'discard' | 'route' | 'ukeire' | 'waits' | 'fan' | 'read'
+
+export interface UkeireTileView {
+  tile: TileView
+  remaining: number
+}
+
+export interface ReadOpponentView {
+  seat: number
+  name: string
+  melds: MeldView[]
+  discards: TileView[]
+  declaredTing: boolean
+  hasPass: boolean
+  handCount: number
+}
 
 export interface DrillQuestionView {
   kind: DrillKindKey
   tiles: TileView[]
+  /** 进张题：指定要打出的牌 */
+  discard: TileView | null
+  /** 进张 / 算番题的数字选项 */
+  options: number[]
+  /** 算番题：和牌张与口径 */
+  winTile: TileView | null
+  selfDraw: boolean
+  hasPass: boolean
+  /** 读牌题：三家对手公开信息 */
+  opponents: ReadOpponentView[]
+  wallRemaining: number
+  discardsTotal: number
+  /** 题型分类标签（如“两面听”“好形一向听”“清龙背”“副露领先”） */
+  pattern: string
 }
 
 export interface ShantenGroupView {
@@ -641,11 +670,63 @@ export interface RouteFeedbackView {
   options: RouteOptionView[]
 }
 
+export interface UkeireFeedbackView {
+  correct: boolean
+  chosen: number
+  answerTotal: number
+  effective: UkeireTileView[]
+  bestDiscards: TileView[]
+  message: string
+}
+
+export interface WaitsFeedbackView {
+  correct: boolean
+  chosen: TileView[]
+  waits: UkeireTileView[]
+  missed: TileView[]
+  extra: TileView[]
+  message: string
+}
+
+export interface FanFeedbackView {
+  correct: boolean
+  chosen: number
+  answerFan: number
+  sheet: ScoreSheet
+  canWinByDiscard: boolean
+  canWinBySelfDraw: boolean
+  message: string
+}
+
+export interface ReadRevealView {
+  name: string
+  seat: number
+  hand: TileView[]
+  melds: MeldView[]
+  shanten: number
+  declaredTing: boolean
+  tenpaiScore: number
+  tenpaiLabel: string
+  notes: string[]
+}
+
+export interface ReadFeedbackView {
+  correct: boolean
+  chosenIndex: number
+  answerIndex: number
+  reveals: ReadRevealView[]
+  message: string
+}
+
 export interface DrillFeedbackView {
   kind: DrillKindKey
   shanten: ShantenFeedbackView | null
   discard: DiscardFeedbackView | null
   route: RouteFeedbackView | null
+  ukeire: UkeireFeedbackView | null
+  waits: WaitsFeedbackView | null
+  fan: FanFeedbackView | null
+  read: ReadFeedbackView | null
 }
 
 /** 生成下一道练习题 */

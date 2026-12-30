@@ -370,7 +370,7 @@ pub struct FanCatalogView {
     pub gang: GangConfig,
 }
 
-fn meld_kind_key(kind: MeldKind) -> &'static str {
+pub(crate) fn meld_kind_key(kind: MeldKind) -> &'static str {
     match kind {
         MeldKind::Peng => "peng",
         MeldKind::GangMing => "gang_ming",
@@ -379,7 +379,7 @@ fn meld_kind_key(kind: MeldKind) -> &'static str {
     }
 }
 
-fn meld_view(meld: &Meld) -> MeldView {
+pub(crate) fn meld_view(meld: &Meld) -> MeldView {
     MeldView {
         kind: meld_kind_key(meld.kind).to_string(),
         label: mahjong_core::settle::meld_kind_label(meld.kind).to_string(),

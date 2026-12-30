@@ -3,11 +3,14 @@
 use std::sync::Mutex;
 
 use mahjong_core::drill::{self, Drill, DrillKind, RouteKind};
+use mahjong_core::fan::ScoreSheet;
+use mahjong_core::hand::{Meld, MeldKind};
 use mahjong_core::shanten;
 use mahjong_core::tile::Tile;
 use serde::Serialize;
 use tauri::State;
 
+use crate::play::MeldView;
 use crate::{tile_view, TileView};
 
 #[derive(Default)]
@@ -17,9 +20,42 @@ pub struct DrillState {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct UkeireTileView {
+    pub tile: TileView,
+    pub remaining: u8,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadOpponentView {
+    pub seat: u8,
+    pub name: String,
+    pub melds: Vec<MeldView>,
+    pub discards: Vec<TileView>,
+    pub declared_ting: bool,
+    pub has_pass: bool,
+    pub hand_count: u8,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DrillQuestionView {
     pub kind: String,
     pub tiles: Vec<TileView>,
+    /// 进张题：指定要打出的牌
+    pub discard: Option<TileView>,
+    /// 进张 / 算番题的数字选项
+    pub options: Vec<u32>,
+    /// 算番题：和牌张与口径
+    pub win_tile: Option<TileView>,
+    pub self_draw: bool,
+    pub has_pass: bool,
+    /// 读牌题：三家对手公开信息
+    pub opponents: Vec<ReadOpponentView>,
+    pub wall_remaining: u8,
+    pub discards_total: u32,
+    /// 题型分类标签（如“两面听”“好形一向听”“清龙背”“副露领先”）
+    pub pattern: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -100,36 +136,164 @@ pub struct RouteFeedbackView {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct UkeireFeedbackView {
+    pub correct: bool,
+    pub chosen: u16,
+    pub answer_total: u16,
+    pub effective: Vec<UkeireTileView>,
+    pub best_discards: Vec<TileView>,
+    pub message: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitsFeedbackView {
+    pub correct: bool,
+    pub chosen: Vec<TileView>,
+    pub waits: Vec<UkeireTileView>,
+    pub missed: Vec<TileView>,
+    pub extra: Vec<TileView>,
+    pub message: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FanFeedbackView {
+    pub correct: bool,
+    pub chosen: u32,
+    pub answer_fan: u32,
+    pub sheet: ScoreSheet,
+    pub can_win_by_discard: bool,
+    pub can_win_by_self_draw: bool,
+    pub message: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadRevealView {
+    pub name: String,
+    pub seat: u8,
+    pub hand: Vec<TileView>,
+    pub melds: Vec<MeldView>,
+    pub shanten: i8,
+    pub declared_ting: bool,
+    pub tenpai_score: u8,
+    pub tenpai_label: String,
+    pub notes: Vec<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadFeedbackView {
+    pub correct: bool,
+    pub chosen_index: usize,
+    pub answer_index: usize,
+    pub reveals: Vec<ReadRevealView>,
+    pub message: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DrillFeedbackView {
     pub kind: String,
     pub shanten: Option<ShantenFeedbackView>,
     pub discard: Option<DiscardFeedbackView>,
     pub route: Option<RouteFeedbackView>,
+    pub ukeire: Option<UkeireFeedbackView>,
+    pub waits: Option<WaitsFeedbackView>,
+    pub fan: Option<FanFeedbackView>,
+    pub read: Option<ReadFeedbackView>,
 }
 
 fn parse_kind(kind: &str) -> DrillKind {
     match kind {
         "discard" => DrillKind::Discard,
         "route" => DrillKind::Route,
+        "ukeire" => DrillKind::Ukeire,
+        "waits" => DrillKind::Waits,
+        "fan" => DrillKind::Fan,
+        "read" => DrillKind::Read,
         _ => DrillKind::Shanten,
     }
 }
 
+fn plain_question(kind: &str, tiles: &[Tile]) -> DrillQuestionView {
+    DrillQuestionView {
+        kind: kind.into(),
+        tiles: tiles.iter().copied().map(tile_view).collect(),
+        discard: None,
+        options: Vec::new(),
+        win_tile: None,
+        self_draw: false,
+        has_pass: false,
+        opponents: Vec::new(),
+        wall_remaining: 0,
+        discards_total: 0,
+        pattern: String::new(),
+    }
+}
+
+fn meld_views(melds: &[(MeldKind, Tile)]) -> Vec<MeldView> {
+    melds
+        .iter()
+        .map(|&(kind, tile)| crate::play::meld_view(&Meld::new(kind, tile)))
+        .collect()
+}
+
 fn view_question(drill: &Drill) -> DrillQuestionView {
     match drill {
-        Drill::Shanten(q) => DrillQuestionView {
-            kind: "shanten".into(),
-            tiles: q.tiles.iter().copied().map(tile_view).collect(),
+        Drill::Shanten(q) => plain_question("shanten", &q.tiles),
+        Drill::Discard(q) => plain_question("discard", &q.tiles),
+        Drill::Route(q) => plain_question("route", &q.tiles),
+        Drill::Ukeire(q) => DrillQuestionView {
+            discard: Some(tile_view(q.discard)),
+            options: q.options.iter().map(|&v| v as u32).collect(),
+            pattern: q.pattern.clone(),
+            ..plain_question("ukeire", &q.tiles)
         },
-        Drill::Discard(q) => DrillQuestionView {
-            kind: "discard".into(),
-            tiles: q.tiles.iter().copied().map(tile_view).collect(),
+        Drill::Waits(q) => DrillQuestionView {
+            pattern: q.pattern.clone(),
+            ..plain_question("waits", &q.tiles)
         },
-        Drill::Route(q) => DrillQuestionView {
-            kind: "route".into(),
-            tiles: q.tiles.iter().copied().map(tile_view).collect(),
+        Drill::Fan(q) => DrillQuestionView {
+            options: q.options.clone(),
+            win_tile: Some(tile_view(q.win_tile)),
+            self_draw: q.self_draw,
+            has_pass: q.has_pass,
+            pattern: q.pattern.clone(),
+            ..plain_question("fan", &q.tiles)
         },
+        Drill::Read(q) => {
+            let mut view = plain_question("read", &q.tiles);
+            view.pattern = q.pattern.clone();
+            view.wall_remaining = q.wall_remaining;
+            view.discards_total = q.discards_total;
+            view.opponents = q
+                .opponents
+                .iter()
+                .map(|o| ReadOpponentView {
+                    seat: o.seat.0,
+                    name: o.name.clone(),
+                    melds: meld_views(&o.melds),
+                    discards: o.discards.iter().copied().map(tile_view).collect(),
+                    declared_ting: o.declared_ting,
+                    has_pass: o.has_pass,
+                    hand_count: o.hand_count,
+                })
+                .collect();
+            view
+        }
     }
+}
+
+fn ukeire_tiles(items: &[(Tile, u16)]) -> Vec<UkeireTileView> {
+    items
+        .iter()
+        .map(|&(tile, remaining)| UkeireTileView {
+            tile: tile_view(tile),
+            remaining: remaining.min(255) as u8,
+        })
+        .collect()
 }
 
 fn view_route_option(o: &drill::RouteOption) -> RouteOptionView {
@@ -214,6 +378,10 @@ pub fn answer_drill(answer: u32, state: State<'_, DrillState>) -> Result<DrillFe
                 }),
                 discard: None,
                 route: None,
+                ukeire: None,
+                waits: None,
+                fan: None,
+                read: None,
             })
         }
         Drill::Discard(q) => {
@@ -233,6 +401,10 @@ pub fn answer_drill(answer: u32, state: State<'_, DrillState>) -> Result<DrillFe
                     shape_notes: fb.shape_notes,
                 }),
                 route: None,
+                ukeire: None,
+                waits: None,
+                fan: None,
+                read: None,
             })
         }
         Drill::Route(q) => {
@@ -252,6 +424,105 @@ pub fn answer_drill(answer: u32, state: State<'_, DrillState>) -> Result<DrillFe
                     best_shanten: fb.best_shanten,
                     message: fb.message,
                     options: fb.options.iter().map(view_route_option).collect(),
+                }),
+                ukeire: None,
+                waits: None,
+                fan: None,
+                read: None,
+            })
+        }
+        Drill::Ukeire(q) => {
+            let fb = drill::grade_ukeire(q, answer.min(u16::MAX as u32) as u16);
+            Ok(DrillFeedbackView {
+                kind: "ukeire".into(),
+                shanten: None,
+                discard: None,
+                route: None,
+                ukeire: Some(UkeireFeedbackView {
+                    correct: fb.correct,
+                    chosen: fb.chosen,
+                    answer_total: fb.answer_total,
+                    effective: ukeire_tiles(&fb.effective),
+                    best_discards: fb.best_discards.iter().copied().map(tile_view).collect(),
+                    message: fb.message,
+                }),
+                waits: None,
+                fan: None,
+                read: None,
+            })
+        }
+        Drill::Waits(q) => {
+            // answer 为 27 位牌种位图（bit i = Tile(i)）
+            let fb = drill::grade_waits(q, answer);
+            Ok(DrillFeedbackView {
+                kind: "waits".into(),
+                shanten: None,
+                discard: None,
+                route: None,
+                ukeire: None,
+                waits: Some(WaitsFeedbackView {
+                    correct: fb.correct,
+                    chosen: fb.chosen.iter().copied().map(tile_view).collect(),
+                    waits: ukeire_tiles(&fb.waits),
+                    missed: fb.missed.iter().copied().map(tile_view).collect(),
+                    extra: fb.extra.iter().copied().map(tile_view).collect(),
+                    message: fb.message,
+                }),
+                fan: None,
+                read: None,
+            })
+        }
+        Drill::Fan(q) => {
+            let fb = drill::grade_fan(q, answer);
+            Ok(DrillFeedbackView {
+                kind: "fan".into(),
+                shanten: None,
+                discard: None,
+                route: None,
+                ukeire: None,
+                waits: None,
+                fan: Some(FanFeedbackView {
+                    correct: fb.correct,
+                    chosen: fb.chosen,
+                    answer_fan: fb.answer_fan,
+                    sheet: fb.sheet,
+                    can_win_by_discard: fb.can_win_by_discard,
+                    can_win_by_self_draw: fb.can_win_by_self_draw,
+                    message: fb.message,
+                }),
+                read: None,
+            })
+        }
+        Drill::Read(q) => {
+            let fb = drill::grade_read(q, answer as usize);
+            Ok(DrillFeedbackView {
+                kind: "read".into(),
+                shanten: None,
+                discard: None,
+                route: None,
+                ukeire: None,
+                waits: None,
+                fan: None,
+                read: Some(ReadFeedbackView {
+                    correct: fb.correct,
+                    chosen_index: fb.chosen_index,
+                    answer_index: fb.answer_index,
+                    reveals: fb
+                        .reveals
+                        .iter()
+                        .map(|r| ReadRevealView {
+                            name: r.name.clone(),
+                            seat: r.seat.0,
+                            hand: r.hand.iter().copied().map(tile_view).collect(),
+                            melds: meld_views(&r.melds),
+                            shanten: r.shanten,
+                            declared_ting: r.declared_ting,
+                            tenpai_score: r.tenpai_score,
+                            tenpai_label: r.tenpai_label.clone(),
+                            notes: r.notes.clone(),
+                        })
+                        .collect(),
+                    message: fb.message,
                 }),
             })
         }
