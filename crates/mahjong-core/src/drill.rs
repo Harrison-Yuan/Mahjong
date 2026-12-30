@@ -1178,7 +1178,8 @@ fn wait_pattern(tiles: &[Tile], waits: &[Tile]) -> &'static str {
         return "单钓听";
     }
     if waits.len() == 2 {
-        if waits.iter().all(|&w| counts.count(w) == 2) {
+        // 双碰：两枚和牌张都在手里成对（刻子+对子复合形里对子可能已有 3 张，取 >= 2）
+        if waits.iter().all(|&w| counts.count(w) >= 2) {
             return "双碰听";
         }
         return "两面听";
@@ -1671,6 +1672,7 @@ fn try_read(
     min_discards: u32,
     max_best: i8,
     require_heuristic: bool,
+    allow_ties: bool,
 ) -> Option<ReadQuestion> {
     let mut st = start_hand(rules.id.as_str(), seed, None, 0);
     let mut steps = 0;
@@ -1721,8 +1723,9 @@ fn try_read(
     sorted.sort_by_key(|r| r.1);
     let best = sorted[0].1;
     let second = sorted[1].1;
-    // 要求还没人和牌、最优家尚未听牌或刚听、且答案唯一（不重：不允许并列最小）
-    if !(0..=max_best).contains(&best) || second <= best {
+    // 要求还没人和牌、最优家尚未听牌或刚听；默认要求答案唯一（不重：不允许并列最小）。
+    // 仅最后的兜底轮允许并列（此时取牌序最小者为答案），避免搜索失败。
+    if !(0..=max_best).contains(&best) || (!allow_ties && second <= best) {
         return None;
     }
     {
@@ -1824,17 +1827,35 @@ fn read_pattern(opponents: &[ReadOpponentInfo], answer_index: usize) -> &'static
 pub fn generate_read(seed: u64) -> ReadQuestion {
     let rules = default_ruleset();
     let bot = ExpertBot::default();
-    let passes: [(u32, i8, bool); 3] = [(16, 2, true), (8, 3, true), (2, 6, false)];
-    for (round, &(min_discards, max_best, require_heuristic)) in passes.iter().enumerate() {
+    // (牌河下限, 最优向听上限, 要求读牌启发式与真值一致, 允许并列)
+    let passes: [(u32, i8, bool, bool); 4] = [
+        (16, 2, true, false),
+        (8, 3, true, false),
+        (2, 6, false, false),
+        (0, 8, false, true),
+    ];
+    for (round, &(min_discards, max_best, require_heuristic, allow_ties)) in
+        passes.iter().enumerate()
+    {
         for offset in 0..240u64 {
             let s = mixed_seed(seed, offset + round as u64 * 50_000);
-            if let Some(q) = try_read(s, &rules, &bot, min_discards, max_best, require_heuristic)
+            if let Some(q) = try_read(s, &rules, &bot, min_discards, max_best, require_heuristic, allow_ties)
             {
                 return q;
             }
         }
     }
-    unreachable!("对手推测题：三轮搜索均未找到合法局面")
+    // 四轮共 960 局模拟仍失败（概率极低）：返回最小的降级题面而非 panic，
+    // 前端读到 opponents 为空会提示换一题。
+    ReadQuestion {
+        tiles: sorted_first_tiles(seed, 14),
+        opponents: Vec::new(),
+        wall_remaining: 0,
+        discards_total: 0,
+        answer_index: 0,
+        reveals: Vec::new(),
+        pattern: "牌河线索".into(),
+    }
 }
 
 /// 对手推测判分：选中最接近听牌的那一家即对，揭示三家真实手牌。
