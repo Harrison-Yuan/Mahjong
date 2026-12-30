@@ -287,6 +287,8 @@ export interface CoachMoveView {
   tenpaiWaits: CoachWaitView[]
   dangerScore: number
   dangerLabel: string
+  /** 约束采样放铳概率 0..=100 */
+  dealInPct: number
 }
 
 export interface CoachRouteReadView {
@@ -308,6 +310,12 @@ export interface CoachOpponentReadView {
   hasPass: boolean
   declaredTing: boolean
   meldCount: number
+  /** 约束采样：该对手已听牌时打各牌种被其和的条件概率 0..=100（按牌种索引） */
+  conditionalPct: number[]
+  /** 约束采样：综合放铳概率 0..=100（按牌种索引） */
+  dealInPct: number[]
+  /** 实际参与统计的听牌手牌样本数 */
+  samplesUsed: number
 }
 
 export interface CoachDrawView {
@@ -347,6 +355,8 @@ export interface TableReadView {
   memorySummary: string
   dangerScores: number[]
   dangerLabels: string[]
+  /** 按牌种索引（0..34）的约束采样综合放铳概率 0..=100（三家并集） */
+  dangerDealInPct: number[]
 }
 
 export interface CoachAdviceView {

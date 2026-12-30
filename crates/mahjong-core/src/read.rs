@@ -1,11 +1,20 @@
 //! 牌桌读牌：仅根据公开信息推断对手牌型与每张牌的放铳危险度。
 //!
 //! 公开信息包含：对手牌河、副露、是否报听、当前牌墙剩余（巡目）。
-//! 所有结论都是启发式推断并附带依据，不读取对手暗手。
+//! 两层模型：
+//! - 启发式：牌河缺色、副露、熟张、巡目 → 听牌可能性与危险度分档；
+//! - 约束采样（蒙特卡洛）：在所有与本家可见牌、对手牌河一致的听牌手牌中采样，
+//!   估计「对手已听牌时打某张牌被和的条件概率」，再乘以启发式听牌概率得到放铳概率。
+//! 所有结论都附带依据，不读取对手暗手。
+
+use rand::{Rng, SeedableRng};
+use rand_chacha::ChaCha8Rng;
 
 use crate::advisor::{danger_level, RiskContext};
+use crate::hand::MeldKind;
+use crate::shanten;
 use crate::state::{Seat, TableState};
-use crate::tile::{suit_name, Tile, KIND_COUNT};
+use crate::tile::{suit_name, Tile, TileCounts, KIND_COUNT, SUITED_KINDS, TILE_COPIES};
 
 /// 对手可能做的牌型路线（由牌河与副露推断）。
 #[derive(Clone, Debug)]
@@ -40,6 +49,12 @@ pub struct OpponentRead {
     pub meld_count: u8,
     /// 该对手牌河中的牌（熟张）
     pub discards: Vec<Tile>,
+    /// 约束采样：在「该对手已听牌」的前提下，打各牌种被其和牌的条件概率 0..=100（按牌种索引）
+    pub conditional_pct: Vec<u8>,
+    /// 约束采样：综合放铳概率（听牌概率 × 条件概率）0..=100（按牌种索引）
+    pub deal_in_pct: Vec<u8>,
+    /// 实际用于统计的合法听牌手牌样本数
+    pub samples_used: u16,
 }
 
 /// 最值得记忆的一条牌桌信息（低负担：只记真正影响胜率的内容）。
@@ -70,6 +85,8 @@ pub struct TileDanger {
     pub score: u8,
     pub label: &'static str,
     pub reasons: Vec<String>,
+    /// 约束采样估计：打这张牌被任意一家和牌的概率 0..=100
+    pub deal_in_pct: u8,
 }
 
 /// 分析结果：本家视角的对手读牌 + 每张牌危险度。
@@ -99,16 +116,62 @@ impl TableRead {
     }
 }
 
+/// 每家对手的约束采样手数：越大越稳，代价线性增长。
+pub const DEAL_IN_SAMPLES: usize = 48;
+
+/// 全桌可见牌（本家视角）：己方暗手 + 四家牌河 + 四家副露（扣除被碰/杠认领的弃牌重复）。
+pub fn table_visible(state: &TableState, viewer: Seat) -> TileCounts {
+    let mut visible = TileCounts::default();
+    let own = state.player(viewer);
+    for kind in 0..KIND_COUNT as u8 {
+        let t = Tile(kind);
+        for _ in 0..own.hand.count(t) {
+            visible.add(t);
+        }
+    }
+    for i in 0..4u8 {
+        let p = state.player(Seat(i));
+        for d in &p.discards {
+            visible.add(d.tile);
+        }
+        for m in &p.melds {
+            for t in m.tiles() {
+                visible.add(t);
+            }
+            // 碰 / 明杠 / 补杠：被认领的弃牌仍留在牌河记录中，扣掉一次重复
+            if m.kind != MeldKind::GangAn && visible.count(m.tile) > 0 {
+                visible.remove(m.tile);
+            }
+        }
+    }
+    visible
+}
+
 /// 根据牌桌公开信息读牌（`viewer` 为本家座位）。
 pub fn read_table(state: &TableState, viewer: Seat) -> TableRead {
     let stage = (1.0 - state.wall_remaining() as f32 / 55.0).clamp(0.0, 1.0);
+    let visible = table_visible(state, viewer);
     let mut opponents = Vec::new();
     for i in 0..4u8 {
         let seat = Seat(i);
         if seat == viewer {
             continue;
         }
-        opponents.push(read_opponent(state, viewer, seat, stage));
+        let mut opp = read_opponent(state, viewer, seat, stage);
+        // 约束采样放铳率：同 (seed, 座位, 牌河进度) 结果确定，便于测试与复盘复现
+        let mut rng = ChaCha8Rng::seed_from_u64(deal_in_seed(state, viewer, seat));
+        let (conditional_pct, deal_in_pct, samples_used) = sample_opponent_deal_in(
+            state,
+            &visible,
+            seat,
+            opp.tenpai_score,
+            &mut rng,
+            DEAL_IN_SAMPLES,
+        );
+        opp.conditional_pct = conditional_pct;
+        opp.deal_in_pct = deal_in_pct;
+        opp.samples_used = samples_used;
+        opponents.push(opp);
     }
 
     let mut danger = Vec::with_capacity(KIND_COUNT);
@@ -140,10 +203,33 @@ pub fn read_table(state: &TableState, viewer: Seat) -> TableRead {
             }
         }
         let score = best.round().clamp(0.0, 100.0) as u8;
+        // 约束采样放铳率：任一家和牌概率并集 1 − Π(1 − p_i)
+        let mut survive = 1.0f64;
+        for opp in &opponents {
+            let p = opp.deal_in_pct[kind as usize] as f64 / 100.0;
+            survive *= 1.0 - p;
+        }
+        let deal_in_pct = ((1.0 - survive) * 100.0).round().clamp(0.0, 100.0) as u8;
+        let mut final_reasons = Vec::new();
+        if deal_in_pct >= 10 {
+            final_reasons.push(format!(
+                "约束采样：打这张牌约 {}% 被和（按三家听牌概率折算）",
+                deal_in_pct
+            ));
+        }
+        for r in dedup {
+            if final_reasons.len() >= 4 {
+                break;
+            }
+            if !final_reasons.contains(&r) {
+                final_reasons.push(r);
+            }
+        }
         danger.push(TileDanger {
             score,
             label: danger_level(score),
-            reasons: dedup,
+            reasons: final_reasons,
+            deal_in_pct,
         });
     }
 
@@ -153,6 +239,217 @@ pub fn read_table(state: &TableState, viewer: Seat) -> TableRead {
         opponents,
         danger,
     }
+}
+
+fn deal_in_seed(state: &TableState, viewer: Seat, seat: Seat) -> u64 {
+    let mut z = state
+        .seed
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ ((viewer.0 as u64) << 40)
+        ^ ((seat.0 as u64) << 32)
+        ^ (state.discards_total as u64).wrapping_mul(0x2545_F491_4F6C_DD1D);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// 约束采样估计单个对手的放铳概率。
+///
+/// 约束：手牌张数 = 13 − 3×副露组数；每种牌不超过 4 张；
+/// 只使用本家可见牌（己方暗手 + 四家牌河 + 四家副露）之外的牌。
+/// 在满足约束的听牌手牌里均匀采样，统计各牌种成为和牌张的条件概率；
+/// 对手自己牌河里的牌按「打过即放弃」不计入其和牌张（现物安全）；
+/// 条件概率再乘以启发式听牌概率得到综合放铳率。
+fn sample_opponent_deal_in(
+    state: &TableState,
+    visible: &TileCounts,
+    seat: Seat,
+    tenpai_score: u8,
+    rng: &mut ChaCha8Rng,
+    samples: usize,
+) -> (Vec<u8>, Vec<u8>, u16) {
+    let p = state.player(seat);
+    let melds = p.meld_count();
+    if melds > 4 || samples == 0 {
+        return (vec![0; KIND_COUNT], vec![0; KIND_COUNT], 0);
+    }
+    let mut avail = [0u8; KIND_COUNT];
+    for (k, slot) in avail.iter_mut().enumerate() {
+        *slot = TILE_COPIES.saturating_sub(visible.count(Tile(k as u8)));
+    }
+    let mut own_discard = [false; KIND_COUNT];
+    for d in &p.discards {
+        own_discard[d.tile.0 as usize] = true;
+    }
+
+    let mut weights = [0f32; KIND_COUNT];
+    let mut used = 0usize;
+    let mut attempts = 0usize;
+    let max_attempts = samples * 16;
+    while used < samples && attempts < max_attempts {
+        attempts += 1;
+        let Some(hand) = construct_tenpai_hand(rng, &avail, melds) else {
+            continue;
+        };
+        let waits: Vec<Tile> = waits_of(&hand, melds)
+            .into_iter()
+            .filter(|t| !own_discard[t.0 as usize])
+            .collect();
+        if waits.is_empty() {
+            continue;
+        }
+        // 一手多面听时把 1 均摊给各个和牌张，避免多面听被重复计权
+        let w = 1.0 / waits.len() as f32;
+        for t in waits {
+            weights[t.0 as usize] += w;
+        }
+        used += 1;
+    }
+    if used == 0 {
+        return (vec![0; KIND_COUNT], vec![0; KIND_COUNT], 0);
+    }
+    let tenpai_pct: u32 = if p.declared_ting {
+        100
+    } else {
+        tenpai_score as u32
+    };
+    let mut cond = vec![0u8; KIND_COUNT];
+    let mut deal = vec![0u8; KIND_COUNT];
+    for k in 0..KIND_COUNT {
+        let c = (weights[k] / used as f32 * 100.0).round().clamp(0.0, 100.0) as u32;
+        cond[k] = c.min(100) as u8;
+        deal[k] = (c * tenpai_pct / 100).min(100) as u8;
+    }
+    (cond, deal, used.min(u16::MAX as usize) as u16)
+}
+
+/// 由「一个和牌形去掉一张」构造一手符合约束的听牌暗手（张数 = 13 − 3×副露）。
+fn construct_tenpai_hand(
+    rng: &mut ChaCha8Rng,
+    avail: &[u8; KIND_COUNT],
+    melds: u8,
+) -> Option<TileCounts> {
+    // 门清有一定概率走七对听牌（6 对 + 单张）
+    if melds == 0 && rng.gen_bool(0.1) {
+        if let Some(h) = construct_seven_pairs_tenpai(rng, avail) {
+            return Some(h);
+        }
+    }
+    let sets = 4usize.checked_sub(melds as usize)?;
+    let mut pool = *avail;
+    let mut tiles: Vec<Tile> = Vec::with_capacity(sets * 3 + 2);
+    for _ in 0..sets {
+        if !push_random_set(rng, &mut pool, &mut tiles) {
+            return None;
+        }
+    }
+    if !push_random_pair(rng, &mut pool, &mut tiles) {
+        return None;
+    }
+    // 去掉一张 → 至少和牌张就是被去掉的那张，且可能形成多面听
+    let idx = rng.gen_range(0..tiles.len());
+    tiles.swap_remove(idx);
+    Some(TileCounts::of(&tiles))
+}
+
+/// 从可用池里随机放入一组面子（顺子或刻子），池子不够时返回 false。
+fn push_random_set(
+    rng: &mut ChaCha8Rng,
+    pool: &mut [u8; KIND_COUNT],
+    tiles: &mut Vec<Tile>,
+) -> bool {
+    let prefer_seq = rng.gen_bool(0.65);
+    for attempt in 0..32u32 {
+        let seq = if attempt < 24 { prefer_seq } else { !prefer_seq };
+        if seq {
+            let suit = rng.gen_range(0..3u8);
+            let r = rng.gen_range(0..7u8);
+            let base = suit * 9 + r;
+            let (a, b, c) = (base as usize, base as usize + 1, base as usize + 2);
+            if pool[a] > 0 && pool[b] > 0 && pool[c] > 0 {
+                pool[a] -= 1;
+                pool[b] -= 1;
+                pool[c] -= 1;
+                tiles.extend([Tile(base), Tile(base + 1), Tile(base + 2)]);
+                return true;
+            }
+        } else {
+            let k = rng.gen_range(0..SUITED_KINDS as u8);
+            if pool[k as usize] >= 3 {
+                pool[k as usize] -= 3;
+                tiles.extend([Tile(k), Tile(k), Tile(k)]);
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 从可用池里随机放入一对将牌。
+fn push_random_pair(
+    rng: &mut ChaCha8Rng,
+    pool: &mut [u8; KIND_COUNT],
+    tiles: &mut Vec<Tile>,
+) -> bool {
+    for _ in 0..32 {
+        let k = rng.gen_range(0..SUITED_KINDS as u8);
+        if pool[k as usize] >= 2 {
+            pool[k as usize] -= 2;
+            tiles.extend([Tile(k), Tile(k)]);
+            return true;
+        }
+    }
+    false
+}
+
+/// 七对听牌：6 个对子 + 1 张单张（13 张）。
+fn construct_seven_pairs_tenpai(
+    rng: &mut ChaCha8Rng,
+    avail: &[u8; KIND_COUNT],
+) -> Option<TileCounts> {
+    let mut pool = *avail;
+    let mut kinds: Vec<u8> = (0..SUITED_KINDS as u8)
+        .filter(|&k| pool[k as usize] >= 2)
+        .collect();
+    if kinds.len() < 6 {
+        return None;
+    }
+    for i in 0..6 {
+        let j = rng.gen_range(i..kinds.len());
+        kinds.swap(i, j);
+    }
+    let mut tiles: Vec<Tile> = Vec::with_capacity(13);
+    for &k in &kinds[..6] {
+        pool[k as usize] -= 2;
+        tiles.push(Tile(k));
+        tiles.push(Tile(k));
+    }
+    let singles: Vec<u8> = (0..SUITED_KINDS as u8)
+        .filter(|&k| pool[k as usize] >= 1)
+        .collect();
+    if singles.is_empty() {
+        return None;
+    }
+    let k = singles[rng.gen_range(0..singles.len())];
+    tiles.push(Tile(k));
+    Some(TileCounts::of(&tiles))
+}
+
+/// 13 − 3×副露 张听牌暗手的全部和牌张（只看向听，不涉及算番）。
+fn waits_of(hand: &TileCounts, melds: u8) -> Vec<Tile> {
+    let mut out = Vec::new();
+    for kind in 0..SUITED_KINDS as u8 {
+        let t = Tile(kind);
+        if hand.count(t) >= TILE_COPIES {
+            continue;
+        }
+        let mut next = *hand;
+        next.add(t);
+        if shanten::shanten(&next, melds) == shanten::WIN_SHANTEN {
+            out.push(t);
+        }
+    }
+    out
 }
 
 fn relative_name(viewer: Seat, seat: Seat) -> &'static str {
@@ -393,6 +690,9 @@ fn read_opponent(
         declared_ting: p.declared_ting,
         meld_count: meld_count as u8,
         discards,
+        conditional_pct: vec![0; KIND_COUNT],
+        deal_in_pct: vec![0; KIND_COUNT],
+        samples_used: 0,
     }
 }
 
@@ -879,5 +1179,125 @@ mod tests {
             mem.items
         );
         assert!(mem.summary.contains("条") || mem.summary.contains("雷区"), "{}", mem.summary);
+    }
+
+    #[test]
+    fn table_visible_dedups_claimed_peng_discard() {
+        let st = table_with(21, |st| {
+            let p = st.player_mut(Seat(1));
+            p.melds.push(Meld::new(MeldKind::Peng, Tile::from_suited(0, 5)));
+            // 被碰的 5 万仍留在牌河记录里：牌河 1 张 + 副露 3 张只算 3 张实物
+            push_discards(
+                p,
+                &[
+                    Tile::from_suited(0, 5),
+                    Tile::from_suited(2, 3),
+                ],
+            );
+        });
+        let own = st.player(Seat(0)).hand;
+        let visible = table_visible(&st, Seat(0));
+        assert_eq!(
+            visible.count(Tile::from_suited(0, 5)),
+            own.count(Tile::from_suited(0, 5)) + 3
+        );
+        assert_eq!(
+            visible.count(Tile::from_suited(2, 3)),
+            own.count(Tile::from_suited(2, 3)) + 1
+        );
+    }
+
+    #[test]
+    fn constrained_sampling_is_deterministic_and_respects_self_discards() {
+        let st = table_with(22, |st| {
+            let p = st.player_mut(Seat(2));
+            push_discards(
+                p,
+                &[
+                    Tile::from_suited(0, 5),
+                    Tile::from_suited(1, 2),
+                    Tile::from_suited(1, 7),
+                    Tile::from_suited(2, 3),
+                    Tile::from_suited(2, 6),
+                ],
+            );
+            p.turns = 12;
+            p.declared_ting = true;
+        });
+        let r1 = read_table(&st, Seat(0));
+        let r2 = read_table(&st, Seat(0));
+        for (a, b) in r1.opponents.iter().zip(r2.opponents.iter()) {
+            assert_eq!(a.samples_used, b.samples_used);
+            assert_eq!(a.conditional_pct, b.conditional_pct);
+            assert_eq!(a.deal_in_pct, b.deal_in_pct);
+        }
+        let opp = r1.opponents.iter().find(|o| o.seat == Seat(2)).unwrap();
+        assert!(opp.samples_used > 0, "应采到合法听牌样本");
+        assert!(opp.samples_used <= DEAL_IN_SAMPLES as u16);
+        // 对手自己打过的牌（现物）不计为其和牌张
+        for t in &opp.discards {
+            assert_eq!(
+                opp.conditional_pct[t.0 as usize], 0,
+                "现物 {} 条件概率应为 0",
+                t.label()
+            );
+        }
+        // 每手样本的和牌张权重之和为 1 → 条件概率总和约为 100（取整误差）
+        let sum: u32 = opp.conditional_pct.iter().map(|&v| v as u32).sum();
+        assert!((75..=125).contains(&sum), "条件概率总和异常: {sum}");
+        assert!(opp.conditional_pct.iter().all(|&v| v <= 100));
+        // 已报听：综合放铳率 == 条件概率
+        assert_eq!(opp.deal_in_pct, opp.conditional_pct);
+        // 牌种危险度里的放铳概率应等于三家并集
+        for kind in 0..KIND_COUNT {
+            let mut survive = 1.0f64;
+            for o in &r1.opponents {
+                survive *= 1.0 - o.deal_in_pct[kind] as f64 / 100.0;
+            }
+            let expect = ((1.0 - survive) * 100.0).round().clamp(0.0, 100.0) as u8;
+            assert_eq!(r1.danger[kind].deal_in_pct, expect);
+        }
+    }
+
+    #[test]
+    fn constrained_sampling_scales_with_tenpai_probability() {
+        let st = table_with(23, |st| {
+            let p = st.player_mut(Seat(1));
+            p.melds.push(Meld::new(MeldKind::Peng, Tile::from_suited(0, 3)));
+            p.melds.push(Meld::new(MeldKind::Peng, Tile::from_suited(1, 6)));
+            push_discards(p, &[Tile::from_suited(2, 1), Tile::from_suited(2, 9)]);
+            p.turns = 8;
+        });
+        let r = read_table(&st, Seat(0));
+        let opp = r.opponents.iter().find(|o| o.seat == Seat(1)).unwrap();
+        assert!(!opp.declared_ting);
+        assert!(opp.tenpai_score > 0 && opp.tenpai_score < 100);
+        assert!(opp.samples_used > 0);
+        assert!(opp
+            .deal_in_pct
+            .iter()
+            .zip(opp.conditional_pct.iter())
+            .all(|(&d, &c)| d <= c));
+        assert!(opp.deal_in_pct.iter().any(|&d| d > 0), "非报听也应有权重");
+    }
+
+    #[test]
+    fn constrained_sampling_handles_empty_or_disabled_pool() {
+        let st = table_with(24, |_| {});
+        let mut full = TileCounts::default();
+        for kind in 0..SUITED_KINDS as u8 {
+            for _ in 0..TILE_COPIES {
+                full.add(Tile(kind));
+            }
+        }
+        let mut rng = ChaCha8Rng::seed_from_u64(1);
+        let (cond, deal, used) =
+            sample_opponent_deal_in(&st, &full, Seat(1), 90, &mut rng, DEAL_IN_SAMPLES);
+        assert_eq!(used, 0);
+        assert!(cond.iter().all(|&v| v == 0));
+        assert!(deal.iter().all(|&v| v == 0));
+        let (_, _, used0) =
+            sample_opponent_deal_in(&st, &full, Seat(1), 90, &mut rng, 0);
+        assert_eq!(used0, 0);
     }
 }

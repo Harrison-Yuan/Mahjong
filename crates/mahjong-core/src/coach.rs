@@ -8,7 +8,6 @@
 
 use crate::advisor::{self, danger_level};
 use crate::fan::WinFlags;
-use crate::hand::MeldKind;
 use crate::read::{self, TableRead};
 use crate::route::{self, RouteKind};
 use crate::rules::RuleConfig;
@@ -31,6 +30,8 @@ pub struct CoachMove {
     /// 放铳危险度 0..=100（依据牌桌公开信息动态计算）
     pub danger_score: u8,
     pub danger_label: &'static str,
+    /// 约束采样放铳概率 0..=100（打这张牌被任意一家和牌的概率）
+    pub deal_in_pct: u8,
 }
 
 #[derive(Clone, Debug)]
@@ -393,30 +394,7 @@ pub fn estimate_win_chance(
 
 /// 牌桌可见牌：己方暗手 + 全部牌河 + 全部副露（扣除牌河与副露重复计算的被认领弃牌）。
 fn table_visible(state: &TableState, viewer: Seat) -> TileCounts {
-    let mut visible = TileCounts::default();
-    let own = state.player(viewer);
-    for kind in 0..KIND_COUNT as u8 {
-        let t = Tile(kind);
-        for _ in 0..own.hand.count(t) {
-            visible.add(t);
-        }
-    }
-    for i in 0..4u8 {
-        let p = state.player(Seat(i));
-        for d in &p.discards {
-            visible.add(d.tile);
-        }
-        for m in &p.melds {
-            for t in m.tiles() {
-                visible.add(t);
-            }
-            // 碰 / 明杠 / 补杠：被认领的那张弃牌仍保留在牌河记录中，这里扣掉一次重复
-            if m.kind != MeldKind::GangAn && visible.count(m.tile) > 0 {
-                visible.remove(m.tile);
-            }
-        }
-    }
-    visible
+    read::table_visible(state, viewer)
 }
 
 fn human_flags(state: &TableState, seat: Seat) -> WinFlags {
@@ -780,6 +758,7 @@ fn discard_advice(
                     .collect(),
                 danger_score: score,
                 danger_label: danger_level(score),
+                deal_in_pct: read.danger_of(c.tile).deal_in_pct,
             }
         })
         .collect();

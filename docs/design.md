@@ -743,11 +743,11 @@ pub struct InferenceNote {
 - 规则表：`evidence_rules.rs`，每条规则 = 触发条件（事件模式）+ 对 `tile_hold_prob` / `wait_prob` / `likely_fans` / `danger` 的调整量 + 文案模板。数据化后便于根据复盘持续调参。
 - `danger` 合成：`danger(t) = max_s wait_prob_s(t) * payoff_scale`，并按独胜制系数放大；副露/清一色迹象时对相应花色加权。
 
-**第 3 层：采样 / 模型（M3 以后，可选增强）**
-- **Monte Carlo determinization**：在满足硬约束的剩余牌分布中采样 N 个完整手牌分配（按 `tile_hold_prob` 加权）；对每个 determinization 用 `bot` 向前模拟到和牌或流局，统计：
-  - 对手听牌率、听牌张分布（细化 `wait_prob`）；
-  - 打 `t` 的放炮概率与期望损失（细化 `danger`）。
-- 采样数：`N = 64..256`，在 `spawn_blocking`/后台线程计算，带 `time_budget`（如 20ms）超时早停，结果缓存到下一次动作。
+**第 3 层：约束采样（已实现基础版，`read::sample_opponent_deal_in`）**
+- **约束**：手牌张数 = 13 − 3×副露组数；每种牌不超过 4 张；只使用本家可见牌（己方暗手 + 四家牌河 + 四家副露，碰/杠认领的弃牌去重）之外的牌。
+- **采样**：固定 seed（`seed`/视角座位/对手座位/牌河进度 SplitMix 混合）保证同局面可复现，默认每家 `DEAL_IN_SAMPLES = 48` 手；门清以 10% 概率走七对听牌（6 对 + 单张），其余按「4−副露 组面子 + 将」随机组和牌形后去掉一张成听牌；去重后统计各牌种成为和牌张的条件概率——多面听按 `1/|waits|` 均摊权重，对手自己牌河里的牌按「打过即放弃」（现物安全）不计入和牌张。
+- **输出**：`OpponentRead.conditional_pct`（已听牌条件下打各牌被和的条件概率）、`OpponentRead.deal_in_pct`（× 启发式听牌概率，已报听按 100% 计）、`samples_used`；三家并集 `1 − Π(1 − p_i)` 写入 `TileDanger.deal_in_pct`，≥10% 时追加一条可解释文案。对局页在手牌危险角标、教练逐张对比表与读牌面板展示「约 x% 被和」。
+- 尚未做：完整 determinization 向前模拟到和牌/流局、期望损失估计、时间预算早停与结果缓存。
 - 未来可选：用自对弈数据训练轻量判别模型（先做特征线性/logistic 或小型 GBDT 导出为纯 Rust 系数表，不引入推理框架依赖），预测 `P(持有|历史)` 与 `P(听|历史)`。评估指标：持有预测 log-loss、放炮预测 AUC、按建议防守后的点炮率下降。
 
 **初始化与更新时机**：`Dealt` 后按超几何初始化为均匀分布；每次 `Discarded/Called/Drawn/ChickenRevealed` 增量更新；出牌前调用 `danger_for(t)` 做实时排序。所有输出带 `notes`，让"看别人舍牌判断手牌"成为可学习的内容而非黑箱。

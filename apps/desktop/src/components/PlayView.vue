@@ -63,10 +63,30 @@ const memorySummary = computed(
   () => tableRead.value?.memorySummary ?? coach.value?.memorySummary ?? '',
 )
 
-function tileDanger(index: number): { score: number; label: string } | null {
+function tileDanger(index: number): { score: number; label: string; dealInPct: number } | null {
   const scores = tableRead.value?.dangerScores
   if (!scores || scores.length <= index) return null
-  return { score: scores[index], label: tableRead.value?.dangerLabels?.[index] ?? '' }
+  return {
+    score: scores[index],
+    label: tableRead.value?.dangerLabels?.[index] ?? '',
+    dealInPct: tableRead.value?.dangerDealInPct?.[index] ?? 0,
+  }
+}
+
+const PURE_TILE_LABELS = Array.from({ length: 27 }, (_, i) => {
+  const suits = ['万', '筒', '条']
+  return `${(i % 9) + 1}${suits[Math.floor(i / 9)]}`
+})
+
+/** 单个对手约束采样里最可能被和的牌（按条件概率降序取前 3） */
+function topWaitTiles(pct: number[]): { index: number; label: string; pct: number }[] {
+  const out: { index: number; label: string; pct: number }[] = []
+  for (let i = 0; i < PURE_TILE_LABELS.length; i++) {
+    const p = pct[i] ?? 0
+    if (p > 0) out.push({ index: i, label: PURE_TILE_LABELS[i], pct: p })
+  }
+  out.sort((a, b) => b.pct - a.pct)
+  return out.slice(0, 3)
 }
 
 const bySeat = computed<Record<number, PlayPlayerView>>(() => {
@@ -516,6 +536,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 <span class="danger-chip" :class="dangerClass(m.dangerScore)">
                   {{ m.dangerScore }} · {{ m.dangerLabel }}
                 </span>
+                <span
+                  class="danger-deal-in muted"
+                  :title="`约束采样：打这张牌约 ${m.dealInPct}% 被任意一家和牌`"
+                >
+                  约 {{ m.dealInPct }}% 被和
+                </span>
               </td>
               <td><span v-if="m.isBest" class="coach-tag">推荐</span></td>
             </tr>
@@ -654,6 +680,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               <span class="muted">{{ rt.evidence }}</span>
             </li>
           </ul>
+          <p v-if="r.samplesUsed > 0" class="read-waits">
+            <span class="muted">约束采样 {{ r.samplesUsed }} 手听牌形 · 高危和牌张：</span>
+            <span
+              v-for="w in topWaitTiles(r.dealInPct)"
+              :key="w.index"
+              class="read-wait-chip"
+              :title="`已听牌时条件概率 ${r.conditionalPct[w.index] ?? 0}%`"
+            >
+              {{ w.label }} {{ w.pct }}%
+            </span>
+            <span class="muted">（{{ r.declaredTing ? '已报听按 100% 计' : `按听牌概率 ${r.tenpaiScore}% 折算` }}）</span>
+          </p>
           <p class="read-note muted">{{ r.notes[0] }}</p>
         </article>
       </div>
@@ -810,7 +848,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               v-if="coachEnabled && tileDanger(t.index)"
               class="tile-danger"
               :class="dangerClass(tileDanger(t.index)!.score)"
-              :title="`放铳危险度 ${tileDanger(t.index)!.score}/100（${tileDanger(t.index)!.label}）`"
+              :title="`放铳危险度 ${tileDanger(t.index)!.score}/100（${tileDanger(t.index)!.label}）· 约 ${tileDanger(t.index)!.dealInPct}% 被和`"
             >
               {{ tileDanger(t.index)!.score }}
             </span>
@@ -1463,6 +1501,35 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   margin: 0;
   font-size: 11.5px;
   line-height: 1.55;
+}
+
+.read-waits {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.read-wait-chip {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(226, 106, 106, 0.12);
+  border: 1px solid rgba(226, 106, 106, 0.32);
+  color: #a32626;
+  cursor: help;
+}
+
+.danger-deal-in {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  cursor: help;
 }
 
 .sub-title {

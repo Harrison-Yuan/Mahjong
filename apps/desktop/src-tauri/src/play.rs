@@ -152,6 +152,8 @@ pub struct CoachMoveView {
     pub tenpai_waits: Vec<CoachWaitView>,
     pub danger_score: u8,
     pub danger_label: String,
+    /// 约束采样放铳概率 0..=100
+    pub deal_in_pct: u8,
 }
 
 #[derive(Clone, Serialize)]
@@ -177,6 +179,12 @@ pub struct CoachOpponentReadView {
     pub has_pass: bool,
     pub declared_ting: bool,
     pub meld_count: u8,
+    /// 约束采样：该对手已听牌时，打各牌种被其和牌的条件概率 0..=100（按牌种索引）
+    pub conditional_pct: Vec<u8>,
+    /// 约束采样：综合放铳概率（听牌概率 × 条件概率）0..=100（按牌种索引）
+    pub deal_in_pct: Vec<u8>,
+    /// 实际用于统计的合法听牌手牌样本数
+    pub samples_used: u16,
 }
 
 #[derive(Clone, Serialize)]
@@ -189,6 +197,8 @@ pub struct TableReadView {
     /// 按牌种索引（0..34）的放铳危险度与分档标签
     pub danger_scores: Vec<u8>,
     pub danger_labels: Vec<String>,
+    /// 按牌种索引（0..34）的约束采样综合放铳概率 0..=100（三家并集）
+    pub danger_deal_in_pct: Vec<u8>,
 }
 
 #[derive(Clone, Serialize)]
@@ -274,6 +284,9 @@ fn opponent_read_view(r: &mahjong_core::read::OpponentRead) -> CoachOpponentRead
         has_pass: r.has_pass,
         declared_ting: r.declared_ting,
         meld_count: r.meld_count,
+        conditional_pct: r.conditional_pct.clone(),
+        deal_in_pct: r.deal_in_pct.clone(),
+        samples_used: r.samples_used,
     }
 }
 
@@ -320,6 +333,7 @@ fn coach_advice_view(adv: &CoachAdvice) -> CoachAdviceView {
                 tenpai_waits: m.tenpai_waits.iter().map(wait_view).collect(),
                 danger_score: m.danger_score,
                 danger_label: m.danger_label.to_string(),
+                deal_in_pct: m.deal_in_pct,
             })
             .collect(),
         gate_hint: adv.gate_hint.clone(),
@@ -685,6 +699,7 @@ pub fn get_play_read(state: State<'_, PlayState>) -> Option<TableReadView> {
         memory_summary: mem.summary,
         danger_scores: read.danger.iter().map(|d| d.score).collect(),
         danger_labels: read.danger.iter().map(|d| d.label.to_string()).collect(),
+        danger_deal_in_pct: read.danger.iter().map(|d| d.deal_in_pct).collect(),
     })
 }
 
