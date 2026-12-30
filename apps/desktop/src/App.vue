@@ -4,6 +4,7 @@ import AnalysisPanel from './components/AnalysisPanel.vue'
 import DrillView from './components/DrillView.vue'
 import LearnView from './components/LearnView.vue'
 import PlayView from './components/PlayView.vue'
+import ReplayView from './components/ReplayView.vue'
 import TileBoard from './components/TileBoard.vue'
 import {
   analyzeHand,
@@ -16,20 +17,22 @@ import {
 
 const SEAT_NAMES = ['本家', '下家', '对家', '上家']
 
-type Mode = 'learn' | 'drill' | 'analyze' | 'play'
+type Mode = 'learn' | 'drill' | 'analyze' | 'play' | 'replay'
 
-const MODES: Mode[] = ['learn', 'drill', 'analyze', 'play']
+const MODES: Mode[] = ['learn', 'drill', 'analyze', 'play', 'replay']
 const MODE_NAMES: Record<Mode, string> = {
   learn: '系统教学',
   drill: '专项练习',
   analyze: '随机牌局分析',
   play: '对局演练',
+  replay: '复盘与统计',
 }
 const MODE_SHORT: Record<Mode, string> = {
   learn: '教学',
   drill: '练习',
   analyze: '牌局',
   play: '对局',
+  replay: '复盘',
 }
 
 const mode = ref<Mode>('analyze')
@@ -96,7 +99,7 @@ function onGlobalKey(e: KeyboardEvent) {
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
 
   if (e.altKey) {
-    const idx = ['1', '2', '3', '4'].indexOf(e.key)
+    const idx = ['1', '2', '3', '4', '5'].indexOf(e.key)
     if (idx >= 0) {
       e.preventDefault()
       mode.value = MODES[idx]
@@ -176,7 +179,7 @@ function onGlobalKey(e: KeyboardEvent) {
         <dl class="keys-list">
           <div class="keys-group">
             <dt>全局</dt>
-            <dd><kbd>Alt</kbd><kbd>1</kbd>–<kbd>4</kbd> 切换教学 / 练习 / 牌局 / 对局</dd>
+            <dd><kbd>Alt</kbd><kbd>1</kbd>–<kbd>5</kbd> 切换教学 / 练习 / 牌局 / 对局 / 复盘</dd>
             <dd><kbd>?</kbd> 打开或收起本面板 · <kbd>Esc</kbd> 收起</dd>
           </div>
           <div class="keys-group">
@@ -196,6 +199,10 @@ function onGlobalKey(e: KeyboardEvent) {
             <dt>对局演练</dt>
             <dd><kbd>←</kbd><kbd>→</kbd> 选牌 · <kbd>Enter</kbd> 执行（出牌 / 碰杠胡 / 再来一局）</dd>
             <dd><kbd>H</kbd> 直接采纳教练推荐 · <kbd>C</kbd> 教练提示开关 · <kbd>R</kbd> 重新开局</dd>
+          </div>
+          <div class="keys-group">
+            <dt>复盘与统计</dt>
+            <dd><kbd>←</kbd><kbd>→</kbd> 上一步 / 下一步 · <kbd>空格</kbd> 播放或暂停</dd>
           </div>
         </dl>
       </div>
@@ -224,11 +231,16 @@ function onGlobalKey(e: KeyboardEvent) {
         </div>
         <div v-else class="empty">正在准备牌局…</div>
       </template>
-      <PlayView v-else />
+      <template v-else-if="mode === 'play'">
+        <PlayView />
+      </template>
+      <template v-else>
+        <ReplayView />
+      </template>
     </main>
 
     <footer class="foot">
-      <span>M2 · 系统教学 / 专项练习 / 手牌分析 / 对局演练（捉鸡完整规则与结算）</span>
+      <span>M2 · 系统教学 / 专项练习 / 手牌分析 / 对局演练 / 复盘统计（捉鸡完整规则与结算）</span>
       <span class="dot">·</span>
       <span>引擎 mahjong-core（Rust）</span>
       <span class="dot">·</span>
@@ -706,7 +718,7 @@ kbd {
     bottom: 0;
     z-index: 40;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 2px;
     padding: 6px calc(6px + var(--safe-right)) calc(6px + var(--safe-bottom))
       calc(6px + var(--safe-left));

@@ -29,6 +29,10 @@ pub struct WinFlags {
     pub heavenly: bool,
     /// 地胡（闲家首巡自摸 / 胡庄家首张）
     pub earthly: bool,
+    /// 海底捞月（自摸牌墙最后一张）
+    pub haidi: bool,
+    /// 河底捞鱼（点胡牌墙最后一张的弃牌）
+    pub hedi: bool,
     /// 连庄数（每连一庄 +1 番）
     pub lian_zhuang: u8,
 }
@@ -226,6 +230,8 @@ fn additive_lines(rules: &RuleConfig, flags: WinFlags, self_draw_mode: bool) -> 
                 add.value.saturating_mul(flags.lian_zhuang as u32),
             ),
             "bao_ting" => (flags.declared_ting, add.value),
+            "haidi_laoyue" => (self_draw_mode && flags.haidi, add.value),
+            "hedi_laoyu" => (!self_draw_mode && flags.hedi, add.value),
             _ => (false, add.value),
         };
         if hit {

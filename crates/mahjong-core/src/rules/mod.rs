@@ -6,8 +6,8 @@
 mod config;
 
 pub use config::{
-    ChickenConfig, FanConfig, GangConfig, MissingSuitMode, RuleConfig, SettlementConfig,
-    WinGateConfig, WinMode,
+    ChickenConfig, FanConfig, FuritenConfig, GangConfig, MissingSuitMode, RuleConfig,
+    SettlementConfig, WinGateConfig, WinMode,
 };
 
 use std::sync::OnceLock;
@@ -129,6 +129,19 @@ mod tests {
         assert_eq!(ruleset.win_gate.min_fan_by_discard, 5);
         assert_eq!(ruleset.win_gate.min_fan_by_self_draw, 1);
         assert!(ruleset.win_gate.pass_required_for_low_fan);
+    }
+
+    #[test]
+    fn furiten_and_haidi_configured_in_all_presets() {
+        for ruleset in all_rulesets() {
+            assert!(
+                ruleset.furiten.pass_win_block,
+                "{} 应默认启用过水禁胡",
+                ruleset.id
+            );
+            assert!(ruleset.additive("haidi_laoyue").is_some());
+            assert!(ruleset.additive("hedi_laoyu").is_some());
+        }
     }
 
     #[test]

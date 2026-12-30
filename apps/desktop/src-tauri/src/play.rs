@@ -7,6 +7,7 @@ use mahjong_core::bot::{Bot, ExpertBot};
 use mahjong_core::coach::{self, CoachAdvice};
 use mahjong_core::fan::ScoreSheet;
 use mahjong_core::hand::{Meld, MeldKind};
+use mahjong_core::replay::{self, ReplayRecord, ReplayStats};
 use mahjong_core::rules::{default_ruleset, ChickenConfig, FanConfig, GangConfig, RuleConfig};
 use mahjong_core::settle::{Outcome, Settlement};
 use mahjong_core::state::{
@@ -52,6 +53,8 @@ pub struct PlayPlayerView {
     pub discards: Vec<DiscardView>,
     pub declared_ting: bool,
     pub has_pass: bool,
+    /// 过水：本巡放弃过点胡，到再次摸牌 / 碰杠前不能再点胡
+    pub passed_win: bool,
     pub turns: u32,
 }
 
@@ -257,6 +260,8 @@ pub struct CoachAdviceView {
     pub defense_hint: Option<String>,
     pub shape_notes: Vec<String>,
     pub effective_draws: Vec<CoachDrawView>,
+    /// 改良牌：摸到后不降向听、但能把形状/进张变好
+    pub improvement_draws: Vec<CoachDrawView>,
     pub route_chances: Vec<CoachRouteChanceView>,
     pub memory: Vec<MemoryItemView>,
     pub memory_summary: String,
@@ -308,6 +313,17 @@ fn wait_view(w: &(Tile, u8)) -> CoachWaitView {
     }
 }
 
+fn coach_draw_view(d: &mahjong_core::coach::CoachDraw) -> CoachDrawView {
+    CoachDrawView {
+        tile: tile_view(d.tile),
+        remaining: d.remaining,
+        hit_pct: d.hit_pct,
+        arrive_pct: d.arrive_pct,
+        why: d.why.clone(),
+        is_win: d.is_win,
+    }
+}
+
 fn coach_advice_view(adv: &CoachAdvice) -> CoachAdviceView {
     CoachAdviceView {
         action: adv.action.to_string(),
@@ -341,17 +357,11 @@ fn coach_advice_view(adv: &CoachAdvice) -> CoachAdviceView {
         route_hint: adv.route_hint.clone(),
         defense_hint: adv.defense_hint.clone(),
         shape_notes: adv.shape_notes.clone(),
-        effective_draws: adv
-            .effective_draws
+        effective_draws: adv.effective_draws.iter().map(coach_draw_view).collect(),
+        improvement_draws: adv
+            .improvement_draws
             .iter()
-            .map(|d| CoachDrawView {
-                tile: tile_view(d.tile),
-                remaining: d.remaining,
-                hit_pct: d.hit_pct,
-                arrive_pct: d.arrive_pct,
-                why: d.why.clone(),
-                is_win: d.is_win,
-            })
+            .map(coach_draw_view)
             .collect(),
         route_chances: adv
             .route_chances
@@ -536,6 +546,10 @@ fn settlement_view(s: &Settlement) -> SettlementView {
 }
 
 fn play_view(state: &TableState) -> PlayStateView {
+    play_view_with_reveal(state, false)
+}
+
+fn play_view_with_reveal(state: &TableState, reveal_all: bool) -> PlayStateView {
     let rules = state.rules();
     let acting = state.acting_seat();
     let settled = state.phase == Phase::Settled;
@@ -543,7 +557,7 @@ fn play_view(state: &TableState) -> PlayStateView {
         .map(|i| {
             let seat = Seat(i);
             let p = state.player(seat);
-            let reveal = i == 0 || settled;
+            let reveal = i == 0 || settled || reveal_all;
             PlayPlayerView {
                 seat: i,
                 is_dealer: state.dealer == seat,
@@ -566,6 +580,7 @@ fn play_view(state: &TableState) -> PlayStateView {
                     .collect(),
                 declared_ting: p.declared_ting,
                 has_pass: p.has_pass,
+                passed_win: p.passed_win,
                 turns: p.turns,
             }
         })
@@ -683,6 +698,34 @@ pub fn get_play_coach(state: State<'_, PlayState>) -> Option<CoachAdviceView> {
     let guard = state.table.lock().expect("play mutex poisoned");
     let table = guard.as_ref()?;
     coach::coach(table, Seat(0)).as_ref().map(coach_advice_view)
+}
+
+/// 取当前已结束对局的牌谱（未结算时为 null）。
+#[tauri::command]
+pub fn get_play_replay(state: State<'_, PlayState>) -> Option<ReplayRecord> {
+    let guard = state.table.lock().expect("play mutex poisoned");
+    let table = guard.as_ref()?;
+    if table.settlement.is_none() {
+        return None;
+    }
+    Some(ReplayRecord::from_state(table))
+}
+
+/// 重放牌谱到第 `step` 步，返回该步的牌桌视图（复盘用）。
+#[tauri::command]
+pub fn replay_at(
+    record: ReplayRecord,
+    step: usize,
+    reveal_all: bool,
+) -> Result<PlayStateView, String> {
+    let table = replay::replay_to(&record, step).map_err(|e| e.to_string())?;
+    Ok(play_view_with_reveal(&table, reveal_all))
+}
+
+/// 汇总个人（本家座位 0）对局统计。
+#[tauri::command]
+pub fn replay_stats(records: Vec<ReplayRecord>) -> ReplayStats {
+    replay::summarize(&records, Seat(0))
 }
 
 /// 牌桌读牌：依据公开牌面推断对手牌型与每张牌危险度（任何时刻都可查看）。

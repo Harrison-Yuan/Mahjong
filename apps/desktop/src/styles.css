@@ -211,6 +211,11 @@ label {
   color: var(--ok);
 }
 
+.tag--pass {
+  background: rgba(226, 106, 106, 0.14);
+  color: #a32626;
+}
+
 .tile-btn {
   padding: 0;
   border: 0;

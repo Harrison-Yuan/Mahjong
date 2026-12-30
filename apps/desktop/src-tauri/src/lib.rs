@@ -347,6 +347,9 @@ pub fn run() {
             play::get_play_coach,
             play::get_play_read,
             play::get_fan_catalog,
+            play::get_play_replay,
+            play::replay_at,
+            play::replay_stats,
             learn::get_curriculum,
             drill::next_drill,
             drill::answer_drill

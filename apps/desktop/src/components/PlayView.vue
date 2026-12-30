@@ -4,6 +4,7 @@ import TileFace from './TileFace.vue'
 import {
   getPlayCoach,
   getPlayRead,
+  getPlayReplay,
   getPlayState,
   playAction,
   startPlay,
@@ -15,6 +16,7 @@ import {
   type PlayStateView,
   type TableReadView,
 } from '../api'
+import { loadReplays, saveReplay } from '../composables/useReplayHistory'
 
 const SEAT_NAMES = ['本家', '下家', '对家', '上家']
 
@@ -163,6 +165,30 @@ async function refreshCoach() {
   }
 }
 
+/** 对局结束自动把可复现牌谱存到本地（同 seed + 动作数的牌谱只存一次） */
+async function maybeSaveReplay() {
+  const s = state.value
+  if (!s?.settlement) return
+  try {
+    const record = await getPlayReplay()
+    if (!record) return
+    const id = `${record.seed}-${record.actions.length}`
+    if (loadReplays().some((x) => x.id === id)) return
+    saveReplay({
+      id,
+      savedAt: Date.now(),
+      record,
+      outcomeText: s.settlement.outcomeText,
+      winner: s.settlement.winner,
+      selfDraw: s.settlement.selfDraw,
+      net: s.settlement.net[0] ?? 0,
+      fanTotal: s.settlement.fanSheet?.fanTotal ?? null,
+    })
+  } catch {
+    // 牌谱保存失败不影响对局
+  }
+}
+
 function actionLabel(action: CoachAdviceView['action']): string {
   switch (action) {
     case 'win':
@@ -242,6 +268,7 @@ async function runAction(action: ActionPayload) {
     if (adviceBefore) evaluateMove(adviceBefore, action)
     selectedTile.value = null
     await refreshCoach()
+    await maybeSaveReplay()
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -271,6 +298,7 @@ onMounted(async () => {
     if (existing) {
       state.value = existing
       await refreshCoach()
+      await maybeSaveReplay()
     } else {
       await onNewGame()
     }
@@ -494,7 +522,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       </div>
 
       <div
-        v-if="coach.moves.length || coach.effectiveDraws.length || coach.routeChances.length"
+        v-if="
+          coach.moves.length ||
+          coach.effectiveDraws.length ||
+          coach.improvementDraws.length ||
+          coach.routeChances.length
+        "
         class="fold"
       >
         <input id="fold-coach" class="fold-toggle" type="checkbox" />
@@ -568,6 +601,40 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                   <TileFace :index="d.tile.index" :suit="d.tile.suit" :rank="d.tile.rank" size="xs" />
                   {{ d.tile.label }}
                   <span v-if="d.isWin" class="coach-tag">和牌张</span>
+                </span>
+              </td>
+              <td>{{ d.remaining }} 张</td>
+              <td>{{ d.hitPct }}%</td>
+              <td>
+                <span class="arrive-bar">
+                  <span class="arrive-fill" :style="{ width: d.arrivePct + '%' }" />
+                </span>
+                {{ d.arrivePct }}%
+              </td>
+              <td class="muted">{{ d.why }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div v-if="coach.improvementDraws.length" class="draws improvement-draws">
+        <h3 class="sub-title">改良牌：摸到不降向听，但能把牌型改顺（一层前瞻）</h3>
+        <table class="coach-table">
+          <thead>
+            <tr>
+              <th>改良牌</th>
+              <th>牌墙剩</th>
+              <th>下张摸到</th>
+              <th>本局能等到</th>
+              <th>摸到后</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="d in coach.improvementDraws" :key="d.tile.index">
+              <td>
+                <span class="coach-tile">
+                  <TileFace :index="d.tile.index" :suit="d.tile.suit" :rank="d.tile.rank" size="xs" />
+                  {{ d.tile.label }}
                 </span>
               </td>
               <td>{{ d.remaining }} 张</td>
@@ -713,6 +780,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           <span v-if="top.isDealer" class="dealer-badge">庄</span>
           <span v-if="top.declaredTing" class="tag tag--gold">报听</span>
           <span v-if="top.hasPass" class="tag tag--green">有豆</span>
+          <span
+            v-if="top.passedWin"
+            class="tag tag--pass"
+            title="过水：本巡放弃过点胡，到再次摸牌/碰杠前不能再点胡"
+          >过水</span>
           <span class="muted">手牌 {{ top.handCount }} 张</span>
         </div>
         <div v-if="top.melds.length" class="melds">
@@ -757,6 +829,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           <span v-if="side.player.isDealer" class="dealer-badge">庄</span>
           <span v-if="side.player.declaredTing" class="tag tag--gold">报听</span>
           <span v-if="side.player.hasPass" class="tag tag--green">有豆</span>
+          <span
+            v-if="side.player.passedWin"
+            class="tag tag--pass"
+            title="过水：本巡放弃过点胡，到再次摸牌/碰杠前不能再点胡"
+          >过水</span>
           <span class="muted">{{ side.player.handCount }} 张</span>
         </div>
         <div v-if="side.player.melds.length" class="melds melds--narrow">
@@ -789,6 +866,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <div class="center">
         <div class="center-card">
           <p class="wall-label">牌墙剩余 <b>{{ state.wallRemaining }}</b></p>
+          <p v-if="state.wallRemaining === 0 && !settlement" class="wall-last-tag">
+            <span class="tag tag--gold" title="牌墙已摸完：当前自摸和牌计海底捞月，打出的最后一张被胡计河底捞鱼">
+              {{ state.phase === 'claim' ? '河底捞鱼（最后一张弃牌）' : '海底牌（最后一张）' }}
+            </span>
+          </p>
           <div class="chicken-row">
             <template v-if="state.chickens.indicator">
               <span class="muted">翻牌鸡</span>
@@ -819,6 +901,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           <span v-if="self.isDealer" class="dealer-badge">庄</span>
           <span v-if="self.declaredTing" class="tag tag--gold">报听</span>
           <span v-if="self.hasPass" class="tag tag--green">有豆（通行证）</span>
+          <span
+            v-if="self.passedWin"
+            class="tag tag--pass"
+            title="过水：本巡放弃过点胡，到再次摸牌/碰杠前不能再点胡"
+          >过水（本巡不能点胡）</span>
           <span class="muted">手牌 {{ self.handCount }} 张</span>
         </div>
         <div v-if="self.melds.length" class="melds">
@@ -1786,6 +1873,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   color: var(--ok);
 }
 
+.tag--pass {
+  background: rgba(226, 106, 106, 0.14);
+  color: #a32626;
+}
+
 .muted {
   color: var(--ink-dim);
   font-size: 12px;
@@ -1866,6 +1958,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   margin: 0;
   font-size: 14px;
   color: var(--ink-dim);
+}
+
+.wall-last-tag {
+  margin: 2px 0 0;
 }
 
 .wall-label b {

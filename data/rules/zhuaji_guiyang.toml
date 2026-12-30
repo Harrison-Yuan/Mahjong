@@ -18,6 +18,10 @@ min_fan_by_discard = 5
 min_fan_by_self_draw = 1
 pass_required_for_low_fan = true
 
+[furiten]
+# 过水（同巡禁胡）：能点胡却放弃，到本人再次摸牌 / 碰杠前不能再点胡
+pass_win_block = true
+
 [chicken]
 yaoji_fan = 1
 wuguji_fan = 2
@@ -198,3 +202,15 @@ id = "bao_ting"
 name = "报听"
 value = 10
 detail = "首巡报听并和牌"
+
+[[additives]]
+id = "haidi_laoyue"
+name = "海底捞月"
+value = 1
+detail = "摸到牌墙最后一张牌自摸和牌"
+
+[[additives]]
+id = "hedi_laoyu"
+name = "河底捞鱼"
+value = 1
+detail = "和牌张是牌墙最后一张打出的弃牌"

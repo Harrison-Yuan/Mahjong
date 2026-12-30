@@ -51,6 +51,7 @@ fn custom_state(
         can_self_draw: true,
         winning_tile: None,
         last_action: None,
+        action_log: Vec::new(),
         events: Vec::new(),
         settlement: None,
     }
@@ -539,4 +540,113 @@ fn self_play_with_bots_always_settles_with_zero_sum() {
         }
         assert_eq!(recomputed, s.net, "seed={seed} 流水与净分不一致");
     }
+}
+
+#[test]
+fn passed_win_blocks_same_turn_ron_until_own_draw() {
+    let rules = default_ruleset();
+    // 座位2：123m 456m 789m 23p 55p，听 1p / 4p；有豆保证点胡合法
+    let mut state = custom_state(
+        0,
+        0,
+        [
+            &[9, 8, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 26],
+            &[9, 0, 3, 6, 10, 13, 16, 19, 22, 25, 4, 7, 14],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 13, 13],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 13, 14, 15],
+        ],
+        &[20, 21, 22, 23, 24, 25, 26, 0, 1, 2],
+    );
+    state.players[2].has_pass = true;
+    state.players[2].turns = 3;
+    state.players[1].turns = 2;
+
+    // 庄家打 1p：座位2 可点胡
+    apply(&mut state, rules, Seat(0), Action::Discard { tile: Tile(9) }).unwrap();
+    match &state.phase {
+        Phase::Claim(w) => {
+            assert_eq!(w.current().map(|c| c.seat), Some(Seat(2)));
+            assert!(w.current().unwrap().can_win, "过水前应可点胡");
+        }
+        other => panic!("应进入点胡窗口，实际 {:?}", other),
+    }
+    // 选择过水
+    apply(&mut state, rules, Seat(2), Action::Pass).unwrap();
+    assert!(state.player(Seat(2)).passed_win);
+    // 下家摸牌并打出 1p：座位2 本巡不能再胡，窗口不会出现，直接轮到座位2摸牌
+    assert_eq!(state.phase, Phase::Discard);
+    assert_eq!(state.current, Seat(1));
+    apply(&mut state, rules, Seat(1), Action::Discard { tile: Tile(9) }).unwrap();
+    assert_eq!(state.phase, Phase::Discard, "过水期间不应再出现点胡窗口");
+    assert_eq!(state.current, Seat(2), "应直接轮到座位2摸牌");
+    assert!(!state.player(Seat(2)).passed_win, "自己摸牌后应解除过水");
+    // 动作已进入牌谱记录（出牌、过、出牌）
+    assert_eq!(state.action_log.len(), 3);
+}
+
+#[test]
+fn haidi_self_draw_adds_additive_fan() {
+    let rules = default_ruleset();
+    let mut state = custom_state(
+        0,
+        0,
+        [
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 13],
+            &[14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26],
+            &[14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26],
+            &[14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26],
+        ],
+        &[],
+    );
+    state.players[0].turns = 3;
+    state.drawn_tile = Some(Tile(13));
+    state.can_self_draw = true;
+    apply(&mut state, rules, Seat(0), Action::Win).unwrap();
+    let sheet = state
+        .settlement
+        .as_ref()
+        .and_then(|s| s.fan_sheet.clone())
+        .expect("自摸应有算番单");
+    assert!(
+        sheet.lines.iter().any(|l| l.id == "haidi_laoyue"),
+        "牌墙最后一张自摸应计海底捞月: {:?}",
+        sheet.lines
+    );
+}
+
+#[test]
+fn hedi_discard_win_adds_additive_fan() {
+    let rules = default_ruleset();
+    let mut state = custom_state(
+        0,
+        0,
+        [
+            &[9, 8, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 26],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 13, 13],
+            &[14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26],
+            &[14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26],
+        ],
+        &[],
+    );
+    state.players[1].has_pass = true;
+    state.players[1].turns = 2;
+    apply(&mut state, rules, Seat(0), Action::Discard { tile: Tile(9) }).unwrap();
+    match &state.phase {
+        Phase::Claim(w) => {
+            assert_eq!(w.current().map(|c| c.seat), Some(Seat(1)));
+            assert!(w.current().unwrap().can_win);
+        }
+        other => panic!("应进入点胡窗口，实际 {:?}", other),
+    }
+    apply(&mut state, rules, Seat(1), Action::Win).unwrap();
+    let sheet = state
+        .settlement
+        .as_ref()
+        .and_then(|s| s.fan_sheet.clone())
+        .expect("点胡应有算番单");
+    assert!(
+        sheet.lines.iter().any(|l| l.id == "hedi_laoyu"),
+        "和最后一张弃牌应计河底捞鱼: {:?}",
+        sheet.lines
+    );
 }

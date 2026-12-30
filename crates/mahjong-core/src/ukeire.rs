@@ -4,7 +4,7 @@
 
 use crate::hand::HandView;
 use crate::shanten::{self, WIN_SHANTEN};
-use crate::tile::{Tile, TileCounts, KIND_COUNT, TILE_COPIES};
+use crate::tile::{Tile, TileCounts, KIND_COUNT, SUITED_KINDS, TILE_COPIES};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UkeireTile {
@@ -44,6 +44,31 @@ pub fn ukeire(hand: &HandView, visible: &TileCounts) -> Ukeire {
     }
     tiles.sort_by(|a, b| b.remaining.cmp(&a.remaining).then(a.tile.cmp(&b.tile)));
     Ukeire { total, tiles }
+}
+
+/// 13 张结构手牌的进张总枚数（只要总数、不收集明细；前瞻等热路径用）。
+pub fn ukeire_total(counts: &TileCounts, open_melds: u8, visible: &TileCounts) -> u16 {
+    let current = shanten::shanten(counts, open_melds);
+    if current == WIN_SHANTEN {
+        return 0;
+    }
+    // 手里没有字牌时，摸一张字牌不可能降低向听，跳过 7 种字牌
+    let has_honors = counts.0[SUITED_KINDS..KIND_COUNT].iter().any(|&c| c > 0);
+    let kinds = if has_honors { KIND_COUNT } else { SUITED_KINDS };
+    let mut total = 0u16;
+    for kind in 0..kinds as u8 {
+        let tile = Tile(kind);
+        let remaining = TILE_COPIES.saturating_sub(visible.count(tile));
+        if remaining == 0 {
+            continue;
+        }
+        let mut next = *counts;
+        next.add(tile);
+        if shanten::shanten(&next, open_melds) < current {
+            total += remaining as u16;
+        }
+    }
+    total
 }
 
 /// 以自定义向听函数评估的进张（用于大牌路线：清一色 / 七对 / 大对子）。
@@ -121,6 +146,24 @@ mod tests {
         assert!(u.total > 0);
         // 2p 是嵌张进张
         assert!(u.tiles.iter().any(|t| t.tile == Tile(10)));
+    }
+
+    #[test]
+    fn ukeire_total_matches_ukeire_details() {
+        // 123m 456m 789m 1p 3p 5s 9s
+        let hand = hand_of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 22, 26]);
+        let visible = hand.visible_counts();
+        assert_eq!(
+            ukeire_total(&hand.concealed, 0, &visible),
+            ukeire(&hand, &visible).total
+        );
+        // 听牌手牌：总数即和牌张剩余枚数
+        let tenpai = hand_of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13]);
+        let visible = tenpai.visible_counts();
+        assert_eq!(
+            ukeire_total(&tenpai.concealed, 0, &visible),
+            ukeire(&tenpai, &visible).total
+        );
     }
 
     #[test]

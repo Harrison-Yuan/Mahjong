@@ -70,6 +70,8 @@ pub struct PlayerState {
     pub declared_ting: bool,
     /// 通行证（任意杠获得）
     pub has_pass: bool,
+    /// 过水：本巡放弃过点胡，到再次摸牌 / 碰杠前不能再点胡
+    pub passed_win: bool,
     /// 已出牌次数（首巡判断用）
     pub turns: u32,
 }
@@ -82,6 +84,7 @@ impl PlayerState {
             discards: Vec::new(),
             declared_ting: false,
             has_pass: false,
+            passed_win: false,
             turns: 0,
         }
     }
@@ -194,6 +197,14 @@ pub enum Action {
     DeclareTing { discard: Tile },
 }
 
+/// 一条已执行的动作（含执行座位），按时间顺序记录，用于牌谱回放与统计。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionRecord {
+    pub seat: Seat,
+    pub action: Action,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DrawSource {
     Wall,
@@ -285,6 +296,8 @@ pub struct TableState {
     /// 本局和牌张（结算展示用）
     pub winning_tile: Option<Tile>,
     pub last_action: Option<Action>,
+    /// 全部已执行动作（含 Bot），用于牌谱记录与逐步复盘
+    pub action_log: Vec<ActionRecord>,
     pub events: Vec<GameEvent>,
     pub settlement: Option<Settlement>,
 }
@@ -360,6 +373,7 @@ pub fn start_hand(ruleset_id: &str, seed: u64, dealer: Option<Seat>, lian_zhuang
         can_self_draw: true,
         winning_tile: None,
         last_action: None,
+        action_log: Vec::new(),
         events,
         settlement: None,
     }
@@ -554,6 +568,10 @@ fn apply_inner(
             }
             match action {
                 Action::Pass => {
+                    // 过水：能点胡却选择放弃，到再次摸牌 / 碰杠前不能再点胡
+                    if candidate.can_win && rules.furiten.pass_win_block {
+                        state.player_mut(seat).passed_win = true;
+                    }
                     let mut w = window;
                     w.index += 1;
                     if w.index < w.candidates.len() {
@@ -622,6 +640,10 @@ fn apply_inner(
         Phase::Settled => return Err(RuleError::GameOver),
     }
 
+    state.action_log.push(ActionRecord {
+        seat,
+        action: action.clone(),
+    });
     state.last_action = Some(action);
     Ok(state.events[before_len..].to_vec())
 }
@@ -685,6 +707,8 @@ pub(crate) fn build_win_flags(
         has_pass: p.has_pass,
         heavenly: self_draw && is_dealer && state.discards_total == 0,
         earthly: is_earthly(state, seat, self_draw, from),
+        haidi: self_draw && state.wall_remaining() == 0,
+        hedi: !self_draw && !rob_kong && state.wall_remaining() == 0,
         lian_zhuang: if is_dealer { state.lian_zhuang } else { 0 },
     }
 }
@@ -784,9 +808,10 @@ fn do_discard(
             continue;
         }
         let p = state.player(s);
-        let can_win = discard_win_sheet_for(state, rules, s, tile, seat, after_kong)
-            .map(|sh| sh.can_win_by_discard)
-            .unwrap_or(false);
+        let can_win = !(rules.furiten.pass_win_block && p.passed_win)
+            && discard_win_sheet_for(state, rules, s, tile, seat, after_kong)
+                .map(|sh| sh.can_win_by_discard)
+                .unwrap_or(false);
         let can_gang = !p.declared_ting && p.hand.count(tile) >= 3;
         let can_peng = !p.declared_ting && p.hand.count(tile) >= 2;
         if can_win || can_gang || can_peng {
@@ -839,7 +864,12 @@ fn draw_for(state: &mut TableState, rules: &RuleConfig, seat: Seat, source: Draw
     }
     let tile = state.wall[state.wall_head];
     state.wall_head += 1;
-    state.player_mut(seat).hand.add(tile);
+    {
+        let p = state.player_mut(seat);
+        p.hand.add(tile);
+        // 摸牌即解除过水限制
+        p.passed_win = false;
+    }
     state.current = seat;
     state.drawn_tile = Some(tile);
     state.can_self_draw = true;
@@ -874,6 +904,7 @@ fn execute_peng(
         p.hand.remove(tile);
         p.hand.remove(tile);
         p.melds.push(Meld::new(MeldKind::Peng, tile));
+        p.passed_win = false;
     }
     record_chicken_call(state, tile, from, seat);
     state.current = seat;
@@ -903,6 +934,7 @@ fn execute_gang_ming(
             p.hand.remove(tile);
         }
         p.melds.push(Meld::new(MeldKind::GangMing, tile));
+        p.passed_win = false;
         if rules.gang.grants_pass {
             p.has_pass = true;
         }
@@ -936,6 +968,7 @@ fn execute_gang_an(state: &mut TableState, rules: &RuleConfig, seat: Seat, tile:
             p.hand.remove(tile);
         }
         p.melds.push(Meld::new(MeldKind::GangAn, tile));
+        p.passed_win = false;
         if rules.gang.grants_pass {
             p.has_pass = true;
         }
@@ -962,6 +995,7 @@ fn execute_bu_gang(state: &mut TableState, rules: &RuleConfig, seat: Seat, tile:
         {
             meld.kind = MeldKind::GangBu;
         }
+        p.passed_win = false;
         if rules.gang.grants_pass {
             p.has_pass = true;
         }
@@ -992,9 +1026,10 @@ fn build_rob_window(
         if s == robber {
             continue;
         }
-        let can_win = rob_win_sheet_for(state, rules, s, tile, robber)
-            .map(|sh| sh.can_win_by_discard)
-            .unwrap_or(false);
+        let can_win = !(rules.furiten.pass_win_block && state.player(s).passed_win)
+            && rob_win_sheet_for(state, rules, s, tile, robber)
+                .map(|sh| sh.can_win_by_discard)
+                .unwrap_or(false);
         if can_win {
             candidates.push(ClaimCandidate {
                 seat: s,

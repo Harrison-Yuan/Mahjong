@@ -17,6 +17,8 @@ pub struct RuleConfig {
     pub multi_win_policy: String,
     pub win_gate: WinGateConfig,
     #[serde(default)]
+    pub furiten: FuritenConfig,
+    #[serde(default)]
     pub chicken: ChickenConfig,
     #[serde(default)]
     pub gang: GangConfig,
@@ -52,6 +54,22 @@ pub struct WinGateConfig {
     /// 无通行证（豆）时低番点胡是否受限
     #[serde(default)]
     pub pass_required_for_low_fan: bool,
+}
+
+/// 过水 / 同巡禁胡：放弃一次可胡的牌后，到本人再次摸牌（含碰 / 杠拿牌）之前不能再点胡。
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FuritenConfig {
+    /// 是否启用过水禁胡（点胡 / 抢杠；自摸不受限）
+    pub pass_win_block: bool,
+}
+
+impl Default for FuritenConfig {
+    fn default() -> Self {
+        FuritenConfig {
+            pass_win_block: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

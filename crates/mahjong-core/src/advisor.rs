@@ -6,6 +6,7 @@
 use crate::decompose::decompose_all;
 use crate::fan::WinFlags;
 use crate::hand::HandView;
+use crate::lookahead;
 use crate::rules::RuleConfig;
 use crate::shanten::{self, WIN_SHANTEN};
 use crate::shape;
@@ -85,6 +86,10 @@ pub struct DiscardCandidate {
     pub tenpai: Vec<Wait>,
     /// 该牌对当前牌桌的放铳危险度（0..=100），无风险上下文时为 None
     pub danger: Option<(u8, String)>,
+    /// 一层前瞻：摸到后不降向听、但能让进张变多的改良牌
+    pub improvement: Vec<lookahead::ImprovementTile>,
+    /// 一层前瞻：同进张候选之间用于取舍的期望增量
+    pub lookahead_bonus: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -308,6 +313,9 @@ struct PendingCandidate {
     shape_note: Option<String>,
     /// 该牌的放铳危险度（分值 + 可读依据）
     danger: Option<(u8, String)>,
+    /// 一层前瞻：改良牌与期望增量
+    improvement: Vec<lookahead::ImprovementTile>,
+    lookahead_bonus: f32,
 }
 
 /// 暗手展开为牌列表（按牌种升序）。
@@ -415,6 +423,8 @@ fn discard_candidates(
             potentials_after,
             shape_note,
             danger,
+            improvement: Vec::new(),
+            lookahead_bonus: 0.0,
         });
     }
 
@@ -424,6 +434,65 @@ fn discard_candidates(
         .min()
         .unwrap_or(8);
     let max_ukeire = pending.iter().map(|p| p.ukeire.total).max().unwrap_or(0);
+
+    // 一层前瞻：只对「最快向听且进张并列最多」的候选做，且限制数量，避免热路径变慢。
+    // 进张不同的候选仍由即时进张数决定，不会被前瞻翻盘。
+    let best_ukeire_at_min = pending
+        .iter()
+        .filter(|p| p.shanten_after == min_shanten)
+        .map(|p| p.ukeire.total)
+        .max()
+        .unwrap_or(0);
+    let mut contenders: Vec<usize> = (0..pending.len())
+        .filter(|&i| {
+            let p = &pending[i];
+            p.shanten_after == min_shanten
+                && p.shanten_after >= 1
+                && p.shanten_after <= lookahead::MAX_SHANTEN
+                && p.ukeire.total == best_ukeire_at_min
+        })
+        .collect();
+    contenders.sort_by(|&a, &b| {
+        pending[b]
+            .ev
+            .partial_cmp(&pending[a].ev)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(pending[a].tile.cmp(&pending[b].tile))
+    });
+    contenders.truncate(lookahead::MAX_CANDIDATES);
+    let ev_best = pending
+        .iter()
+        .enumerate()
+        .max_by(|a, b| {
+            a.1.ev
+                .partial_cmp(&b.1.ev)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(b.1.tile.cmp(&a.1.tile))
+        })
+        .map(|(i, _)| i);
+    for &idx in &contenders {
+        let after = hand_without(hand, pending[idx].tile);
+        let la = lookahead::evaluate(&after, visible, pending[idx].shanten_after, pending[idx].ukeire.total);
+        pending[idx].ev += la.bonus;
+        pending[idx].lookahead_bonus = la.bonus;
+        pending[idx].improvement = la.improvement_tiles;
+    }
+    // 若评分最高的候选不在并列组里（例如靠大牌路线 / 鸡牌胜出），也给它补上改良牌用于展示
+    if let Some(idx) = ev_best {
+        if !contenders.contains(&idx)
+            && pending[idx].shanten_after >= 1
+            && pending[idx].shanten_after <= lookahead::MAX_SHANTEN
+        {
+            let after = hand_without(hand, pending[idx].tile);
+            let la = lookahead::evaluate(
+                &after,
+                visible,
+                pending[idx].shanten_after,
+                pending[idx].ukeire.total,
+            );
+            pending[idx].improvement = la.improvement_tiles;
+        }
+    }
 
     pending.sort_by(|a, b| {
         b.ev.partial_cmp(&a.ev)
@@ -533,6 +602,29 @@ fn discard_candidates(
                     ),
                 });
             }
+            if !p.improvement.is_empty() {
+                let sample: String = p
+                    .improvement
+                    .iter()
+                    .take(3)
+                    .map(|im| format!("{}×{}", im.tile.label(), im.remaining))
+                    .collect::<Vec<_>>()
+                    .join("、");
+                let best_after = p
+                    .improvement
+                    .iter()
+                    .map(|im| im.ukeire_after)
+                    .max()
+                    .unwrap_or(p.ukeire.total);
+                let imp_total: u16 = p.improvement.iter().map(|im| im.remaining as u16).sum();
+                reasons.push(Reason {
+                    code: "improvement".into(),
+                    text: format!(
+                        "改良牌 {} 张（{}）：摸到后不降向听，进张可从 {} 张提到 {} 张",
+                        imp_total, sample, p.ukeire.total, best_after
+                    ),
+                });
+            }
             DiscardCandidate {
                 tile: p.tile,
                 danger: p.danger,
@@ -541,6 +633,8 @@ fn discard_candidates(
                 ev: p.ev,
                 reasons,
                 tenpai: p.tenpai,
+                improvement: p.improvement,
+                lookahead_bonus: p.lookahead_bonus,
             }
         })
         .collect();
@@ -1078,5 +1172,47 @@ mod tests {
                 assert_eq!(a.routes[0].name, "最快听牌");
             }
         }
+    }
+
+    #[test]
+    fn lookahead_exposes_improvement_and_breaks_ukeire_ties() {
+        // 14 张 2 向听手牌：一万与九筒向听、进张相同，靠一层前瞻 + 改良牌区分
+        let rules = default_ruleset();
+        let tiles = [
+            Tile::from_suited(0, 1),
+            Tile::from_suited(0, 5),
+            Tile::from_suited(0, 7),
+            Tile::from_suited(1, 3),
+            Tile::from_suited(1, 4),
+            Tile::from_suited(1, 8),
+            Tile::from_suited(1, 8),
+            Tile::from_suited(1, 9),
+            Tile::from_suited(2, 1),
+            Tile::from_suited(2, 6),
+            Tile::from_suited(2, 7),
+            Tile::from_suited(2, 8),
+            Tile::from_suited(2, 8),
+            Tile::from_suited(2, 9),
+        ];
+        let hand = HandView::from_concealed(TileCounts::of(&tiles));
+        let a = analyze(&hand, WinFlags::default(), rules);
+        let top = a.discard_advice.first().expect("应给出弃牌建议");
+        assert!(top.shanten_after >= 1);
+        assert!(!top.improvement.is_empty());
+        assert!(
+            top.reasons.iter().any(|r| r.code == "improvement"),
+            "推荐牌应说明改良牌: {:?}",
+            top.reasons
+        );
+        // 同向听同进张的候选里，前瞻增量应能区分优劣
+        let tied: Vec<_> = a
+            .discard_advice
+            .iter()
+            .filter(|c| c.shanten_after == top.shanten_after && c.ukeire.total == top.ukeire.total)
+            .collect();
+        assert!(tied.len() >= 2);
+        assert!(tied
+            .iter()
+            .all(|c| c.lookahead_bonus >= -6.0 && c.lookahead_bonus <= 6.0));
     }
 }

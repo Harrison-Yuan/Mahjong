@@ -98,6 +98,8 @@ pub struct CoachAdvice {
     pub shape_notes: Vec<String>,
     /// 推荐打牌后应等的进张（按还能摸到的概率排序）
     pub effective_draws: Vec<CoachDraw>,
+    /// 改良牌：摸到后不降向听、但能把形状/进张变好（一层前瞻）
+    pub improvement_draws: Vec<CoachDraw>,
     /// 各做牌路线的完成概率与依据
     pub route_chances: Vec<CoachRouteChance>,
     /// 本局最该记忆的牌桌信息（低负担清单）
@@ -202,6 +204,36 @@ fn effective_draws(
     });
     out.truncate(6);
     out
+}
+
+/// 把一层前瞻得到的改良牌转成教练展示项（按还能摸到的概率折算）。
+fn improvement_draws_from(
+    improvements: &[crate::lookahead::ImprovementTile],
+    wall_remaining: usize,
+) -> Vec<CoachDraw> {
+    let draws = own_draws_left(wall_remaining);
+    improvements
+        .iter()
+        .take(4)
+        .map(|im| {
+            let hit =
+                (im.remaining as f32 * 100.0 / wall_remaining.max(1) as f32).round() as u8;
+            let arrive = (arrive_probability(im.remaining, wall_remaining, draws) * 100.0)
+                .round()
+                .clamp(0.0, 100.0) as u8;
+            CoachDraw {
+                tile: im.tile,
+                remaining: im.remaining,
+                hit_pct: hit,
+                arrive_pct: arrive,
+                why: format!(
+                    "改良牌：摸到后不降向听，换打一张可把进张提到 {} 张",
+                    im.ukeire_after
+                ),
+                is_win: false,
+            }
+        })
+        .collect()
 }
 
 /// 同为可等进张时，优先展示“能把手上现成搭子 / 对子补成面子”的牌，其次才是新靠张。
@@ -499,6 +531,7 @@ fn win_advice(state: &TableState, rules: &RuleConfig, seat: Seat, read: &TableRe
             defense_hint: defense_hint(read, None, &[]),
             shape_notes: hand_shape_notes(state),
             effective_draws: Vec::new(),
+            improvement_draws: Vec::new(),
             route_chances: Vec::new(),
             memory: mem.items,
             memory_summary: mem.summary,
@@ -557,6 +590,7 @@ fn win_advice(state: &TableState, rules: &RuleConfig, seat: Seat, read: &TableRe
         defense_hint: defense_hint(read, None, &[]),
         shape_notes: hand_shape_notes(state),
         effective_draws: Vec::new(),
+        improvement_draws: Vec::new(),
         route_chances: Vec::new(),
         memory: mem.items,
         memory_summary: mem.summary,
@@ -791,6 +825,8 @@ fn discard_advice(
     let after_hand = crate::hand::HandView::new(after_counts, hand.melds.clone());
     let draws =
         effective_draws(&after_hand, &best.ukeire, &best.tenpai, state.wall_remaining());
+    let improvement_draws =
+        improvement_draws_from(&best.improvement, state.wall_remaining());
     let mem = read::memory_focus(read);
 
     Some(CoachAdvice {
@@ -815,6 +851,7 @@ fn discard_advice(
         ),
         shape_notes: hand_shape_notes(state),
         effective_draws: draws,
+        improvement_draws,
         route_chances: routes,
         memory: mem.items,
         memory_summary: mem.summary,
@@ -986,6 +1023,7 @@ fn claim_advice(
             defense_hint: defense,
             shape_notes: hand_shape_notes(state),
             effective_draws: draws.clone(),
+            improvement_draws: Vec::new(),
             route_chances: routes.clone(),
             memory: mem.items,
             memory_summary: mem.summary,
@@ -1027,6 +1065,7 @@ fn claim_advice(
         defense_hint: defense_hint(read, None, &[]),
         shape_notes: hand_shape_notes(state),
         effective_draws: draws,
+        improvement_draws: Vec::new(),
         route_chances: routes,
         memory: mem.items,
         memory_summary: mem.summary,

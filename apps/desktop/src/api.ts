@@ -163,6 +163,8 @@ export interface PlayPlayerView {
   discards: DiscardView[]
   declaredTing: boolean
   hasPass: boolean
+  /** 过水：本巡放弃过点胡，到再次摸牌/碰杠前不能再点胡 */
+  passedWin: boolean
   turns: number
 }
 
@@ -265,6 +267,54 @@ export function getPlayState(): Promise<PlayStateView | null> {
 /** 本家执行动作（其后 Bot 自动推进） */
 export function playAction(action: ActionPayload): Promise<PlayStateView> {
   return invoke<PlayStateView>('play_action', { action })
+}
+
+export interface ActionRecordView {
+  seat: number
+  action: ActionPayload
+}
+
+/** 一局可复现牌谱（seed + 发牌座位 + 动作序列） */
+export interface ReplayRecordView {
+  seed: number
+  ruleset: string
+  dealer: number
+  lianZhuang: number
+  actions: ActionRecordView[]
+}
+
+export interface ReplayStatsView {
+  games: number
+  wins: number
+  selfDraws: number
+  discardWins: number
+  dealIns: number
+  draws: number
+  totalNet: number
+  avgNet: number
+  winRatePct: number
+  avgWinFan: number
+  bestNet: number
+  worstNet: number
+}
+
+/** 取当前已结束对局的牌谱（未结算时为 null） */
+export function getPlayReplay(): Promise<ReplayRecordView | null> {
+  return invoke<ReplayRecordView | null>('get_play_replay')
+}
+
+/** 重放牌谱到第 step 步（复盘用） */
+export function replayAt(
+  record: ReplayRecordView,
+  step: number,
+  revealAll: boolean,
+): Promise<PlayStateView> {
+  return invoke<PlayStateView>('replay_at', { record, step, revealAll })
+}
+
+/** 汇总个人（本家）对局统计 */
+export function replayStats(records: ReplayRecordView[]): Promise<ReplayStatsView> {
+  return invoke<ReplayStatsView>('replay_stats', { records })
 }
 
 /** 牌型图鉴数据 */
@@ -377,6 +427,8 @@ export interface CoachAdviceView {
   defenseHint: string | null
   shapeNotes: string[]
   effectiveDraws: CoachDrawView[]
+  /** 改良牌：摸到后不降向听，但能把形状/进张变好 */
+  improvementDraws: CoachDrawView[]
   routeChances: CoachRouteChanceView[]
   memory: MemoryItemView[]
   memorySummary: string
