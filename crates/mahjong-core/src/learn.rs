@@ -987,6 +987,233 @@ fn build_terms() -> Vec<Term> {
             example: Vec::new(),
             example_note: "",
         },
+        // 牌桌行话：牌桌上真实会喊的说法
+        Term {
+            id: "xunmu",
+            category: "牌桌行话",
+            name: "巡目",
+            definition: "四家各摸打一次算一巡。捉鸡 84 张牌墙约 21 巡，中盘（约 10 巡）之后就要开始兼顾防守。",
+            example: Vec::new(),
+            example_note: "教练面板里的「巡目进度」就是按牌墙消耗折算",
+        },
+        Term {
+            id: "paihe",
+            category: "牌桌行话",
+            name: "牌河（舍牌区）",
+            definition: "各家打出的牌摆成的区域，是读牌唯一能依据的公开信息：谁打过什么、哪一色一张没打，都从这里看。",
+            example: Vec::new(),
+            example_note: "",
+        },
+        Term {
+            id: "paiqiang",
+            category: "牌桌行话",
+            name: "牌墙 / 海底",
+            definition: "还没摸的牌堆叫牌墙（牌山）；最后一张可摸的牌叫「海底」，摸完就黄牌。",
+            example: Vec::new(),
+            example_note: "牌墙剩余越少，等特定进张的概率越低",
+        },
+        Term {
+            id: "huangpai",
+            category: "牌桌行话",
+            name: "黄牌（荒庄 / 流局）",
+            definition: "牌墙摸完仍无人和牌。捉鸡黄牌不等于平局：要亮牌查叫，未下叫的赔已下叫的，已亮出的鸡还要包赔。",
+            example: Vec::new(),
+            example_note: "所以「保听」本身就是分数",
+        },
+        Term {
+            id: "du_sheng",
+            category: "牌桌行话",
+            name: "独胜",
+            definition: "一家和牌立即终局结算，不像血战到底那样继续打；多家同时想和同一张时按顺时针最近的一家优先（截胡）。",
+            example: Vec::new(),
+            example_note: "",
+        },
+        Term {
+            id: "menqing",
+            category: "牌桌行话",
+            name: "门清（门前清）",
+            definition: "一次都没碰、没杠，全部牌都扣在暗手。捉鸡不为门清单独加番，但七对、地龙、龙七对必须门清才成立。",
+            example: Vec::new(),
+            example_note: "碰一次就破功，做七对前要想清楚还能不能碰",
+        },
+        Term {
+            id: "mingshou",
+            category: "牌桌行话",
+            name: "明手（亮牌）",
+            definition: "已经碰杠亮出的部分。明手越多，暗手越少，别人越容易推断你在等什么。",
+            example: Vec::new(),
+            example_note: "读牌主要看明手组数与牌河花色",
+        },
+        Term {
+            id: "gen",
+            category: "牌桌行话",
+            name: "根（四归一）",
+            definition: "暗手里 4 张同一张牌且没杠出去。捉鸡里就是地龙（20 番），川麻叫「根」；一旦杠出去只剩豆分，番就没了。",
+            example: tiles(&[0, 0, 0, 0]),
+            example_note: "四张一万留在手里",
+        },
+        Term {
+            id: "dou_names",
+            category: "牌桌行话",
+            name: "点豆 / 闷豆 / 转弯豆 / 憨包豆",
+            definition: "四种杠的本地叫法：点豆＝明杠（别人打的），闷豆＝暗杠，转弯豆＝碰后补杠，憨包豆＝不赢分但同样给通行证。",
+            example: Vec::new(),
+            example_note: "任意杠都拿通行证；转弯豆会被抢杠",
+        },
+        Term {
+            id: "haidi_laoyue",
+            category: "牌桌行话",
+            name: "海底捞月",
+            definition: "自摸牌墙的最后一张，+1 番。牌墙见底时别放弃，最后一张也是番。",
+            example: Vec::new(),
+            example_note: "",
+        },
+        Term {
+            id: "hedi_laoyu",
+            category: "牌桌行话",
+            name: "河底捞鱼",
+            definition: "和牌墙最后一张所对应的弃牌（别人海底打出的那张）点胡，+1 番。",
+            example: Vec::new(),
+            example_note: "",
+        },
+        Term {
+            id: "gang_shang",
+            category: "牌桌行话",
+            name: "杠上开花 / 杠上炮",
+            definition: "杠后补牌立刻自摸＝杠上开花（+1 番）；杠后补牌打出去被人和＝杠上炮（对方 +1 番）。杠之前先想想这一进一出。",
+            example: Vec::new(),
+            example_note: "会改变向听或送出危险牌时，宁可不杠",
+        },
+        Term {
+            id: "guoshui",
+            category: "牌桌行话",
+            name: "过水（同巡禁胡）",
+            definition: "同一巡里能点胡却选了「过」，在自己再次摸牌或碰杠之前不能再点胡，只能等自摸。",
+            example: Vec::new(),
+            example_note: "能胡就胡，过水基本等于白丢一次机会",
+        },
+        Term {
+            id: "jiehu",
+            category: "牌桌行话",
+            name: "截胡（抢和）",
+            definition: "一张牌多家都要和。捉鸡是独胜制，按出牌者往后的顺序，离得最近的一家优先拿走。",
+            example: Vec::new(),
+            example_note: "",
+        },
+        Term {
+            id: "zhafu",
+            category: "牌桌行话",
+            name: "诈胡",
+            definition: "牌型不成立或没达到番值门槛（无豆点胡平胡）却宣布和牌，按包赔处理，是新手最容易犯的错。",
+            example: Vec::new(),
+            example_note: "点胡前先确认有没有通行证",
+        },
+        Term {
+            id: "xianggong",
+            category: "牌桌行话",
+            name: "相公",
+            definition: "手牌张数不对（多张＝大相公，少张＝小相公），本局失去和牌资格，只能陪打到黄牌。",
+            example: Vec::new(),
+            example_note: "碰杠后忘记补牌是常见原因",
+        },
+        Term {
+            id: "wu_dazi",
+            category: "牌桌行话",
+            name: "五搭子",
+            definition: "和牌要 4 组面子 + 1 对将，正好 5 块。手上凑够 5 组候选块后，再多出来的牌就是该打的浮牌。",
+            example: Vec::new(),
+            example_note: "先数块数，再决定打哪张",
+        },
+        // 防守黑话
+        Term {
+            id: "sheng_shu",
+            category: "防守黑话",
+            name: "生张 / 熟张",
+            definition: "场上从未出现过的牌是生张（可能点炮），已经出现过的叫熟张（相对安全）。牌墙越短，生张越危险。",
+            example: Vec::new(),
+            example_note: "",
+        },
+        Term {
+            id: "xianwu",
+            category: "防守黑话",
+            name: "现物",
+            definition: "某家牌河里已经出现过的牌，打给他绝不会被他和（捉鸡无振听限制，现物＝绝对安全牌）。",
+            example: tiles(&[13]),
+            example_note: "五筒在该家牌河出现过",
+        },
+        Term {
+            id: "jinpai",
+            category: "防守黑话",
+            name: "筋牌（一路熟）",
+            definition: "与已舍牌同线的 1-4-7 / 2-5-8 / 3-6-9。比如他打过 6 万，3、9 万就是筋，风险比生张低一档；但对方已报听时不能当现物用。",
+            example: tiles(&[5, 2, 8]),
+            example_note: "打过六万 → 三万、九万是筋",
+        },
+        Term {
+            id: "zhuida",
+            category: "防守黑话",
+            name: "追打 / 抄熟张",
+            definition: "上家打什么就跟着打什么，是防守期最省脑子的安全打法；三家都打过的牌是全场现物，绝对安全。",
+            example: Vec::new(),
+            example_note: "",
+        },
+        Term {
+            id: "koupai",
+            category: "防守黑话",
+            name: "扣牌",
+            definition: "明知危险也不打，把某张（某色）死扣在手里，既防人也为自己留进张。扣太久会拖慢向听，需要权衡。",
+            example: Vec::new(),
+            example_note: "",
+        },
+        Term {
+            id: "chai_pao",
+            category: "防守黑话",
+            name: "拆炮牌（退让）",
+            definition: "为了防守，把已成搭甚至已成面的牌拆掉改打熟张——用速度换安全，慢手遇到报听时最常见的选择。",
+            example: Vec::new(),
+            example_note: "实测：2 向听以上遇报听，转防守比硬冲更省分",
+        },
+        // 补进听牌章节的黑话
+        Term {
+            id: "tingkou",
+            category: "向听与听牌",
+            name: "听口（听牌形状）",
+            definition: "听牌时和牌张的组合形状：两面 / 双碰 / 嵌张 / 边张 / 单钓 / 三面 / 四面。听口越宽、剩余枚数越多，和牌率越高。",
+            example: tiles(&[11, 12, 13, 14, 15]),
+            example_note: "三至七筒的五连形：听二、五、八筒，就是一种宽听口",
+        },
+        Term {
+            id: "ka_xin_wu",
+            category: "向听与听牌",
+            name: "卡心五（嵌张俗称）",
+            definition: "4、6 夹着中间的 5（如 46 万只听 5 万），本地话叫「卡心五」，只有 4 张可和，属愚形。",
+            example: tiles(&[3, 5]),
+            example_note: "四万、六万，卡五万",
+        },
+        Term {
+            id: "diao_jiang",
+            category: "向听与听牌",
+            name: "吊将（钓将）",
+            definition: "面子全齐、只剩一对差一张成将，即单钓。捉鸡里计「单钓」10 番，是副露手最常见的凑番出路。",
+            example: tiles(&[26, 26]),
+            example_note: "单钓九条成将",
+        },
+        Term {
+            id: "loutou_pai",
+            category: "牌组基础",
+            name: "老头牌（幺九牌）",
+            definition: "1、9 数牌与字牌的统称，靠张最少、成搭最难，通常是开局第一批要打掉的牌。",
+            example: tiles(&[0, 8, 27]),
+            example_note: "一万、九万、东风",
+        },
+        Term {
+            id: "zhongzhang",
+            category: "牌组基础",
+            name: "中张",
+            definition: "4-6 的数字牌。靠张最多、最容易与邻牌成搭，价值最高，一般留到最后才考虑打。",
+            example: tiles(&[3, 4, 5]),
+            example_note: "四、五、六万",
+        },
     ]
 }
 
@@ -1355,6 +1582,29 @@ mod tests {
         for t in &c.terms {
             assert!(ids.insert(("term", t.id)), "重复术语 id {}", t.id);
             assert!(!t.name.is_empty() && !t.definition.is_empty());
+            assert!(
+                t.example.iter().all(|x| (x.0 as usize) < crate::tile::KIND_COUNT),
+                "术语 {} 的示例牌索引越界",
+                t.id
+            );
+        }
+        // 牌桌上的黑话必须进术语表，否则学员看不懂教练和读牌面板的用词
+        let cats: HashSet<&str> = c.terms.iter().map(|t| t.category).collect();
+        for cat in [
+            "牌组基础",
+            "向听与听牌",
+            "对局与结算",
+            "捉鸡特色",
+            "牌桌行话",
+            "防守黑话",
+        ] {
+            assert!(cats.contains(cat), "缺少术语分类 {cat}");
+        }
+        for name in ["暗手", "现物", "听口", "根（四归一）", "憨包豆"] {
+            assert!(
+                c.terms.iter().any(|t| t.name.contains(name)),
+                "术语表缺少「{name}」"
+            );
         }
         let mut pids = HashSet::new();
         for p in &c.patterns {

@@ -23,7 +23,7 @@ type Chapter =
 const emit = defineEmits<{ (e: 'practice', kind?: DrillKindKey): void }>()
 
 const CHAPTERS: Array<{ key: Chapter; title: string; subtitle: string }> = [
-  { key: 'terms', title: '① 认识术语', subtitle: '牌组 · 向听 · 听牌 · 捉鸡特色' },
+  { key: 'terms', title: '① 认识术语', subtitle: '牌组 · 向听 · 听牌 · 捉鸡特色 · 牌桌黑话' },
   { key: 'patterns', title: '② 胡牌牌型与概率', subtitle: '哪些牌最容易和、值得学' },
   { key: 'waits', title: '③ 下叫形态（听牌张数）', subtitle: '听牌张数越多，和牌概率越高' },
   { key: 'tenpai', title: '④ 下叫策略统计', subtitle: '10 万局实测：怎么下叫赢更多' },
