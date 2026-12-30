@@ -252,7 +252,7 @@ export interface FanCatalogView {
   gang: Record<string, number | boolean>
 }
 
-/** 开一局对局演练（本家 vs 3 个启发式 Bot） */
+/** 开一局对局演练（本家 vs 3 个专家级 Bot：全牌池进张 + 防守 + 报听） */
 export function startPlay(seed?: number | null): Promise<PlayStateView> {
   return invoke<PlayStateView>('start_play', { seed: seed ?? null })
 }

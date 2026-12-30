@@ -15,6 +15,7 @@ use crate::rules::RuleConfig;
 use crate::shanten;
 use crate::shape;
 use crate::state::{apply, legal_actions, Action, ClaimKind, Phase, Seat, TableState};
+use crate::tenpai;
 use crate::tile::{Tile, TileCounts, KIND_COUNT};
 use crate::variant;
 
@@ -325,22 +326,22 @@ pub fn estimate_win_chance(
     if shanten_after <= 0 {
         let rem = wait_remaining.unwrap_or(4);
         let (base, band): (f32, &str) = if rem <= 4 {
-            (29.2, "≤4 张")
+            (31.5, "≤4 张")
         } else if rem <= 8 {
-            (37.8, "5–8 张")
+            (37.4, "5–8 张")
         } else {
-            (49.5, "≥9 张")
+            (50.4, "≥9 张")
         };
         let (turn_factor, turn_label): (f32, &str) = if discards_total <= 8 {
-            (1.30, "前期")
+            (1.44, "前期")
         } else if discards_total <= 14 {
-            (1.16, "早中盘")
+            (1.29, "早中盘")
         } else if discards_total <= 20 {
-            (1.00, "中盘")
+            (1.13, "中盘")
         } else if discards_total <= 26 {
-            (0.87, "中后盘")
+            (0.97, "中后盘")
         } else {
-            (0.66, "后期")
+            (0.74, "后期")
         };
         let pct = (base * turn_factor).clamp(5.0, 75.0);
         let label = if pct >= 45.0 {
@@ -360,10 +361,10 @@ pub fn estimate_win_chance(
         }
     } else {
         let base = match shanten_after {
-            1 => 36.2,
-            2 => 26.0,
-            3 => 19.3,
-            _ => 14.8,
+            1 => 37.6,
+            2 => 27.1,
+            3 => 20.0,
+            _ => 15.8,
         };
         let wall_factor = (wall_remaining as f32 / 56.0).clamp(0.35, 1.0);
         let uk_factor = if ukeire_total > 0 {
@@ -482,8 +483,50 @@ fn defense_hint(read: &TableRead, best_tile: Option<Tile>, candidates: &[Tile]) 
     Some(parts.join("；"))
 }
 
-fn win_advice(state: &TableState, read: &TableRead) -> CoachAdvice {
-    let (label, reasons) = match &state.phase {
+fn win_advice(state: &TableState, rules: &RuleConfig, seat: Seat, read: &TableRead) -> CoachAdvice {
+    let decision = crate::decision::decide_win(state, rules, seat);
+    let mem = read::memory_focus(read);
+    if !decision.take {
+        // 拿分不如继续：给出「过」的建议与完整期望对比
+        let p = state.player(seat);
+        let hand = p.hand_view();
+        let visible = hand.visible_counts();
+        let flags = WinFlags {
+            has_pass: p.has_pass,
+            declared_ting: p.declared_ting,
+            ..Default::default()
+        };
+        let waits: Vec<(Tile, u8)> = tenpai::waits(&hand, &visible, flags, rules)
+            .into_iter()
+            .map(|w| (w.tile, w.remaining))
+            .collect();
+        return CoachAdvice {
+            action: "pass",
+            headline: format!(
+                "建议放过这口：现在胡 ≈ {:+.1} 分 < 继续打 ≈ {:+.1} 分",
+                decision.win_ev, decision.hold_ev
+            ),
+            reasons: decision.reasons.clone(),
+            recommended_tiles: Vec::new(),
+            shanten_after: 0,
+            ukeire_total: waits.iter().map(|w| w.1 as u16).sum(),
+            tenpai_waits: waits,
+            win_chance_pct: (decision.p_self_draw * 100.0).round() as u8,
+            win_chance_label: "过牌后自摸概率",
+            win_chance_basis: "放过点胡后仅剩自摸一条路，期望已含流局查叫与对手先和风险".to_string(),
+            moves: Vec::new(),
+            gate_hint: None,
+            chicken_hint: None,
+            route_hint: None,
+            defense_hint: defense_hint(read, None, &[]),
+            shape_notes: hand_shape_notes(state),
+            effective_draws: Vec::new(),
+            route_chances: Vec::new(),
+            memory: mem.items,
+            memory_summary: mem.summary,
+        };
+    }
+    let (label, mut reasons) = match &state.phase {
         Phase::Claim(w) => {
             if w.kind == ClaimKind::RobKong {
                 (
@@ -507,11 +550,17 @@ fn win_advice(state: &TableState, read: &TableRead) -> CoachAdvice {
             "自摸",
             vec![
                 "自摸：直接和牌".to_string(),
-                "自摸场均收益高于点胡（+20.5 vs +13.3）".to_string(),
+                "自摸场均收益高于点胡（+29.5 vs +16.8）".to_string(),
             ],
         ),
     };
-    let mem = read::memory_focus(read);
+    reasons.push(format!(
+        "EV 校验：现在胡 ≈ {:+.1} 分 ≥ 过牌继续 ≈ {:+.1} 分（流局保听 {:+.1}、对手先和概率 {:.0}%）",
+        decision.win_ev,
+        decision.hold_ev,
+        decision.draw_net,
+        (decision.p_other_win * 100.0).round()
+    ));
     CoachAdvice {
         action: "win",
         headline: format!("{}！直接和牌", label),
@@ -1030,7 +1079,7 @@ pub fn coach(state: &TableState, seat: Seat) -> Option<CoachAdvice> {
     }
     let table_read = read::read_table(state, seat);
     if legal.iter().any(|a| matches!(a, Action::Win)) {
-        return Some(win_advice(state, &table_read));
+        return Some(win_advice(state, rules, seat, &table_read));
     }
     match &state.phase {
         Phase::Discard if state.current == seat => discard_advice(state, seat, rules, &table_read),

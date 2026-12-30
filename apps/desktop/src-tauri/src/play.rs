@@ -3,7 +3,7 @@
 
 use std::sync::Mutex;
 
-use mahjong_core::bot::{Bot, ShantenBot};
+use mahjong_core::bot::{Bot, ExpertBot};
 use mahjong_core::coach::{self, CoachAdvice};
 use mahjong_core::fan::ScoreSheet;
 use mahjong_core::hand::{Meld, MeldKind};
@@ -604,7 +604,7 @@ fn play_view(state: &TableState) -> PlayStateView {
 /// 让 Bot 接管非本家回合，直到轮到本家或本局结束。
 fn advance_bots(state: &mut TableState) {
     let rules = state.rules();
-    let bot = ShantenBot;
+    let bot = ExpertBot::default();
     let mut guard = 0;
     while state.phase != Phase::Settled {
         let Some(seat) = state.acting_seat() else {
@@ -624,7 +624,7 @@ fn advance_bots(state: &mut TableState) {
     }
 }
 
-/// 开一局对局演练（本家 vs 3 个启发式 Bot）。
+/// 开一局对局演练（本家 vs 3 个专家级 Bot）。
 #[tauri::command]
 pub fn start_play(seed: Option<u64>, state: State<'_, PlayState>) -> PlayStateView {
     let seed = seed.unwrap_or_else(crate::generate_seed);

@@ -6,6 +6,7 @@
 pub mod advisor;
 pub mod bot;
 pub mod coach;
+pub mod decision;
 pub mod decompose;
 pub mod drill;
 pub mod fan;

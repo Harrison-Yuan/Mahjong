@@ -2,7 +2,7 @@
 //! ① 认识术语 → ② 胡牌牌型与实战概率 → ③ 听牌形态（下叫概率）→ ④ 打牌策略。
 //!
 //! 全部牌例都在单元测试中用引擎（`decompose` / `score_win` / `tenpai::waits`）校验，
-//! 保证教学数据与规则实现始终一致；概率数据来自 1000 局启发式 Bot 自对弈实测。
+//! 保证教学数据与规则实现始终一致；概率数据来自 10 万局专家口径 Bot 自对弈实测。
 
 use crate::fan::WinFlags;
 use crate::hand::HandView;
@@ -295,14 +295,14 @@ fn build_zhuaji_curriculum(profile: &VariantProfile) -> Curriculum {
         strategies: build_strategies(),
         stats: LearnStats {
             sample_hands: 100_000,
-            win_rate_pct: 92.42,
-            self_draw_share_pct: 71.24,
-            discard_win_share_pct: 28.76,
-            avg_total_fan: 2.94,
-            avg_main_fan: 2.20,
+            win_rate_pct: 96.23,
+            self_draw_share_pct: 59.87,
+            discard_win_share_pct: 40.13,
+            avg_total_fan: 5.00,
+            avg_main_fan: 4.17,
             start_shanten_pct: [0.27, 7.47, 41.17, 44.53, 6.56],
             method_note:
-                "10 万局四人启发式 Bot 自对弈实测（快速听牌打法，较少主动追大牌与做杠）；起手向听分布基于 40 万手起手牌。仅用于理解牌型相对稀有度与速度价值。",
+                "10 万局四人专家口径 Bot 自对弈实测（全牌池进张 + 防守避铳 + 首巡报听 + 提速碰）；起手向听分布基于 40 万手起手牌。仅用于理解牌型相对稀有度与速度价值。",
         },
         tenpai_strategy: build_tenpai_strategy_stats(),
         priority_rules: build_priority_rules(),
@@ -402,8 +402,8 @@ fn build_planning_lessons(profile: &VariantProfile) -> Vec<StrategyLesson> {
             points: vec![
                 "看结构：数对子数量、同花色张数、刻子/副露，判断哪条路线有基础。",
                 "算差距：用专用向听衡量——七对看对子数，大对子看刻子/对子，清一色看只留目标花色后的向听；与最快向听比较，慢就不能当目标。",
-                "算承诺成本：锁死一条路线要放弃碰牌、放弃更快听牌、后盘还要多付放炮与查叫，这些在 20 万局自对弈里都是实打实的负分。",
-                "铁律一：目标牌型不得比最快向听慢；铁律二：除非实测承诺溢价为正（只有清一色专用 ≤3 向听），否则不改变按最快向听打的动作。",
+                "算承诺成本：锁死一条路线要放弃碰牌、放弃更快听牌、后盘还要多付放炮与查叫，这些在 20 万局专家口径自对弈里都是实打实的负分。",
+                "铁律一：目标牌型不得比最快向听慢；铁律二：除非实测承诺溢价为正（专家口径下只有清一色专用 ≤2 向听微正），否则不改变按最快向听打的动作。",
             ],
         },
         StrategyLesson {
@@ -413,10 +413,10 @@ fn build_planning_lessons(profile: &VariantProfile) -> Vec<StrategyLesson> {
             title: "这手牌适合做什么：对号入座",
             summary: "把起手牌快速归入四条主路线之一，是新手到进阶最重要的一步。",
             points: vec![
-                "平胡速攻（默认）：散牌多、2–4 向听，保持五搭子 + 两面，先下叫；占实战和牌 86.7%，也是其余路线的比较基准。",
-                "七对：起手 ≥5 对就把七对当目标，6 对即听；但顺其自然即可——实测为七对锁死牌型（拒绝碰牌）1 向听每局亏 4.4 分、3 向听亏 11 分，而按最快向听打本来就有约 25% 和成七对。",
-                "大对子：对子多且碰牌顺、已有 2–3 刻/对；5 番正好无豆可点胡。实测承诺做牌基本持平（-0.5 ~ +2 分/局），所以顺路做、不硬凑。",
-                "清一色：同花色 ≥10 张（专用 ≤3 向听）是唯一实测值得改做的路线，承诺后达成率 25% vs 顺其自然 1–5%，每局多赚 0.8~4.5 分；4 向听以上强做每局亏 2~8 分。",
+                "平胡速攻（默认）：散牌多、2–4 向听，保持五搭子 + 两面，先下叫；占实战和牌 64.1%，也是其余路线的比较基准。",
+                "七对：起手 ≥5 对就把七对当目标，6 对即听；但顺其自然即可——专家口径实测锁死七对（拒绝碰牌）1 向听只是持平、3 向听亏 15 分，而按最快向听打本来就有约 14% 和成七对。",
+                "大对子：对子多且碰牌顺、已有 2–3 刻/对；5 番正好无豆可点胡。专家口径实测承诺做牌为负（-2 ~ -10 分/局），所以顺路做、不硬凑。",
+                "清一色：同花色 ≥10 张（专用 ≤2 向听、零滞后）是唯一可能微正的改做路线（+1.5~2 分/局）；3 向听起转负，4 向听以上强做每局亏 3~10 分。",
             ],
         },
         StrategyLesson {
@@ -429,7 +429,7 @@ fn build_planning_lessons(profile: &VariantProfile) -> Vec<StrategyLesson> {
                 "转路线信号：摸到第 6 对 → 直接锁死七对（此时已听牌，改做零成本）；同花色突破 10 张 → 看清一色；对子连续碰出 → 看大对子；出现暗杠/补杠 → 拿通行证。",
                 "收手信号：大牌路线比最快向听慢 ≥2 步，或关键张已见 3–4 张（绝张）→ 立刻回到平胡速攻。",
                 "牌墙越薄越不该改做：实测后盘（牌墙 <20 张）强行做牌只会多付查叫与放炮，正溢价按剩余牌墙衰减。",
-                "听牌后不轻易换听：10 万局实测听牌未和场均仅 -0.29，未听牌 -13.27（鸡分 -8.90 是最大失血）。",
+                "听牌后不轻易换听：10 万局实测听牌未和场均仅 -2.20，未听牌 -16.17（鸡分 -9.69 是最大失血）。",
                 "进阶：同时保留两条路线（速度路线 + 大牌路线），等摸牌决定走哪条，不要提前锁死。",
             ],
         },
@@ -583,6 +583,7 @@ fn build_shape_case() -> ShapeCase {
     }
 }
 
+/// 下叫策略统计（10 万局四人专家口径 Bot 自对弈实测）。
 fn build_tenpai_strategy_stats() -> TenpaiStrategyStats {
     let bucket = |label, n, win_rate_pct, avg_net| TenpaiBucket {
         label,
@@ -598,151 +599,153 @@ fn build_tenpai_strategy_stats() -> TenpaiStrategyStats {
             TenpaiBucket {
                 label: "0 向听（起手已听）",
                 n: 1094,
-                win_rate_pct: 55.30,
+                win_rate_pct: 55.58,
                 tenpai_rate_pct: Some(100.00),
-                avg_net: 13.54,
+                avg_net: 32.32,
             },
             TenpaiBucket {
                 label: "1 向听",
                 n: 29877,
-                win_rate_pct: 36.15,
-                tenpai_rate_pct: Some(87.60),
-                avg_net: 5.05,
+                win_rate_pct: 37.59,
+                tenpai_rate_pct: Some(89.41),
+                avg_net: 7.99,
             },
             TenpaiBucket {
                 label: "2 向听",
                 n: 164688,
-                win_rate_pct: 25.99,
-                tenpai_rate_pct: Some(74.23),
-                avg_net: 1.27,
+                win_rate_pct: 27.08,
+                tenpai_rate_pct: Some(75.51),
+                avg_net: 1.56,
             },
             TenpaiBucket {
                 label: "3 向听",
                 n: 178115,
-                win_rate_pct: 19.28,
-                tenpai_rate_pct: Some(62.93),
-                avg_net: -1.56,
+                win_rate_pct: 20.03,
+                tenpai_rate_pct: Some(63.58),
+                avg_net: -2.25,
             },
             TenpaiBucket {
                 label: "4+ 向听",
                 n: 26226,
-                win_rate_pct: 14.78,
-                tenpai_rate_pct: Some(54.35),
-                avg_net: -3.68,
+                win_rate_pct: 15.76,
+                tenpai_rate_pct: Some(54.50),
+                avg_net: -4.95,
             },
         ],
         wait_remaining: vec![
-            bucket("≤4 张（嵌张 / 边张 / 双碰 / 单钓）", 147814, 29.16, 5.43),
-            bucket("5–8 张（两面为主）", 120392, 37.82, 6.43),
-            bucket("≥9 张（三面 / 多面听）", 7646, 49.54, 8.96),
+            bucket("≤3 张（多为单钓 / 高番口）", 33496, 36.99, 10.41),
+            bucket("4 张（双碰 / 嵌边张）", 124591, 30.02, 5.55),
+            bucket("5–6 张（有损耗的两面 / 双嵌）", 11240, 42.76, 12.16),
+            bucket("7–8 张（新鲜两面）", 103293, 36.85, 6.66),
+            bucket("≥9 张（三面 / 多面听）", 7084, 50.37, 11.39),
         ],
         wait_kinds: vec![
-            bucket("1 种和牌张", 130420, 29.06, 5.50),
-            bucket("2 种和牌张", 136004, 36.78, 6.23),
-            bucket("3 种以上", 9428, 47.70, 8.63),
+            bucket("1 种和牌张", 133997, 31.62, 6.89),
+            bucket("2 种和牌张", 136546, 36.23, 6.77),
+            bucket("3 种以上", 9161, 48.00, 10.61),
         ],
         tenpai_turn: vec![
-            bucket("≤8（前 2 轮）", 18178, 48.51, 9.79),
-            bucket("9–14", 43546, 43.17, 8.58),
-            bucket("15–20", 58808, 37.31, 7.11),
-            bucket("21–26", 56912, 32.52, 5.66),
-            bucket("27+（约 7 轮后）", 98408, 24.74, 3.60),
+            bucket("≤8（前 2 轮）", 17663, 49.59, 15.45),
+            bucket("9–14", 42600, 44.49, 10.63),
+            bucket("15–20", 59994, 38.75, 8.59),
+            bucket("21–26", 59570, 33.41, 6.51),
+            bucket("27+（约 7 轮后）", 99877, 25.41, 3.16),
         ],
         pass_stats: vec![
             PassStat {
                 label: "无豆（无通行证）",
-                n: 255274,
-                win_rate_pct: 31.58,
-                point_win_rate_pct: 6.79,
-                avg_net: 5.60,
+                n: 257826,
+                win_rate_pct: 32.98,
+                point_win_rate_pct: 11.65,
+                avg_net: 6.42,
             },
             PassStat {
                 label: "有豆（通行证）",
-                n: 20578,
-                win_rate_pct: 57.40,
-                point_win_rate_pct: 44.91,
-                avg_net: 10.50,
+                n: 21878,
+                win_rate_pct: 51.19,
+                point_win_rate_pct: 39.23,
+                avg_net: 13.30,
             },
         ],
         category_net: vec![
             CategoryNet {
                 label: "和牌",
-                n: 92421,
-                avg_net: 18.41,
-                fan_net: 11.50,
-                gang_net: 0.89,
-                chicken_net: 6.02,
+                n: 96232,
+                avg_net: 24.44,
+                fan_net: 16.28,
+                gang_net: 1.46,
+                chicken_net: 6.57,
                 chajiao_net: 0.00,
-                penalty_net: 0.00,
+                penalty_net: 0.13,
             },
             CategoryNet {
                 label: "听牌未和",
-                n: 183383,
-                avg_net: -0.29,
-                fan_net: -3.23,
-                gang_net: -0.14,
-                chicken_net: 2.99,
-                chajiao_net: 0.09,
-                penalty_net: 0.00,
+                n: 183365,
+                avg_net: -2.20,
+                fan_net: -5.07,
+                gang_net: -0.17,
+                chicken_net: 2.92,
+                chajiao_net: 0.19,
+                penalty_net: -0.07,
             },
             CategoryNet {
                 label: "未听牌",
-                n: 124196,
-                avg_net: -13.27,
-                fan_net: -3.79,
-                gang_net: -0.45,
-                chicken_net: -8.90,
-                chajiao_net: -0.13,
+                n: 120403,
+                avg_net: -16.17,
+                fan_net: -5.29,
+                gang_net: -0.91,
+                chicken_net: -9.69,
+                chajiao_net: -0.29,
                 penalty_net: 0.00,
             },
         ],
         win_method: vec![
-            bucket("点胡", 26580, 28.76, 13.28),
-            bucket("自摸", 65841, 71.24, 20.48),
+            bucket("点胡", 38617, 40.13, 16.82),
+            bucket("自摸", 57615, 59.87, 29.54),
         ],
         fan_net: vec![
             FanNetStat {
                 name: "平胡",
-                count: 80087,
-                avg_net: 16.79,
+                count: 61701,
+                avg_net: 19.16,
             },
             FanNetStat {
                 name: "单钓",
-                count: 8294,
-                avg_net: 29.36,
+                count: 30936,
+                avg_net: 34.29,
             },
             FanNetStat {
                 name: "七对",
-                count: 3698,
-                avg_net: 27.24,
+                count: 2197,
+                avg_net: 33.70,
             },
             FanNetStat {
                 name: "大对子",
-                count: 184,
-                avg_net: 20.48,
+                count: 1245,
+                avg_net: 20.88,
             },
             FanNetStat {
                 name: "龙七对",
-                count: 83,
-                avg_net: 54.13,
+                count: 55,
+                avg_net: 67.49,
             },
             FanNetStat {
                 name: "清一色",
-                count: 46,
-                avg_net: 39.39,
+                count: 76,
+                avg_net: 39.32,
             },
         ],
         conclusions: vec![
-            "越早下叫越赚：≤8 张弃牌（约前 2 轮）下叫，和牌率 48.5%、场均 +9.8；拖到 27 张弃牌后才下叫只剩 24.7%、+3.6。",
-            "起手 2 向听以内是正收益区间（平均 +1.3 以上）；3 向听以上（平均 -1.6 以下）先求防守控损，不要强追大牌。",
-            "听牌张数越多越容易和：≤4 张 29.2% → 5–8 张 37.8% → ≥9 张 49.5%；优先两面与多面听。",
-            "有豆下叫是放大器：有通行证和牌率 57.4%、点胡率 44.9%（无豆仅 31.6% / 6.8%），平均净分 +10.5 vs +5.6。",
-            "下叫本身就是防守：听牌未和场均仅 -0.29（鸡分 +2.99 抵消牌型支出），未听牌为 -13.27，其中鸡分 -8.90 是最大失血点。",
-            "高番听牌值得保留：单钓 / 七对和牌者场均 +29.4 / +27.2，显著高于平胡 +16.8；虽张数少，但 10 番且无豆可点胡。",
-            "自摸比点胡更值钱：自摸场均 +20.5，点胡 +13.3；保留多次和牌张也提高自摸概率。",
+            "越早下叫越赚：≤8 张弃牌（约前 2 轮）下叫，和牌率 49.6%、场均 +15.5；拖到 27 张弃牌后才下叫只剩 25.4%、+3.2。",
+            "高手局里慢的惩罚更重：起手 2 向听以内才是正收益区间（平均 +1.6 以上）；3 向听以上平均 -2.3 以下，先求防守控损，不要强追大牌。",
+            "张数重要，但「能不能点胡」更重要：4 张的普通嵌张 / 双碰口只有 30.0%，而 ≤3 张的单钓（10 番无豆也可点胡）有 37.0%，≥9 张多面听 50.4%。",
+            "有豆下叫是放大器：有通行证和牌率 51.2%、点胡率 39.2%（无豆仅 33.0% / 11.7%），平均净分 +13.3 vs +6.4。",
+            "下叫本身就是防守：听牌未和场均仅 -2.20（鸡分 +2.92 抵消大部分支出），未听牌为 -16.17，其中鸡分 -9.69 是最大失血点。",
+            "高番听牌值得保留：单钓 / 七对 / 龙七对和牌者场均 +34.3 / +33.7 / +67.5，远高于平胡 +19.2；专家打法里单钓占全部和牌的 32.2%——碰杠成形后暗手剩一对，天然带出单钓口。",
+            "自摸比点胡更值钱：自摸场均 +29.5，点胡 +16.8（自摸 +1 番且三家付分）；扩大可自摸的进张面本身就是收益。",
         ],
         method_note:
-            "10 万局四人启发式 Bot 自对弈（40 万座位样本），统计首次下叫时的听牌张数 / 种类 / 巡目 / 是否有豆，以及和牌与净分构成；打法偏快速听牌，绝对值仅用于比较策略优劣。",
+            "10 万局四人专家口径 Bot 自对弈（40 万座位样本）：进张按全牌池计算、弃牌带防守（现物 / 缺色避生张 / 避报听家）、首巡报听、提速碰。统计首次下叫时的听牌张数 / 种类 / 巡目 / 是否有豆，以及和牌与净分构成；绝对值仅用于比较策略优劣。",
     }
 }
 
@@ -988,13 +991,13 @@ fn build_terms() -> Vec<Term> {
 }
 
 fn build_patterns() -> Vec<PatternLesson> {
-    // 按实测出现率从高到低排列（快速听牌打法下的 1000 局样本）
+    // 按实测出现率从高到低排列（10 万局专家口径 Bot 自对弈，占和牌比例）
     vec![
         PatternLesson {
             fan_id: "ping_hu",
             name: "平胡",
             value: 1,
-            occurrence_pct: 86.66,
+            occurrence_pct: 64.12,
             difficulty: 1,
             example: tiles(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 13]),
             example_win_tile: Tile(9),
@@ -1005,7 +1008,7 @@ fn build_patterns() -> Vec<PatternLesson> {
             fan_id: "dan_diao",
             name: "单钓",
             value: 10,
-            occurrence_pct: 8.97,
+            occurrence_pct: 32.15,
             difficulty: 2,
             example: tiles(&[0, 0, 0, 1, 1, 1, 2, 2, 2, 12, 13, 14, 26, 26]),
             example_win_tile: Tile(26),
@@ -1016,18 +1019,18 @@ fn build_patterns() -> Vec<PatternLesson> {
             fan_id: "qi_dui",
             name: "七对",
             value: 10,
-            occurrence_pct: 4.00,
+            occurrence_pct: 2.28,
             difficulty: 2,
             example: tiles(&[0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 9, 9, 10, 10]),
             example_win_tile: Tile(10),
             summary: "7 个对子成和，10 番。无需副露，6 对即听牌，是重要的“第二速度路线”。",
-            tips: "起手 5 对以上就把七对当目标，6 对即听；但按最快向听打即可，实测为七对锁死牌型（拒绝碰牌）1 向听每局亏 4.4 分，而顺其自然已有约 25% 和成七对。含四归一即成龙七对（20 番）。",
+            tips: "起手 5 对以上就把七对当目标，6 对即听；但按最快向听打即可，专家口径实测为七对锁死牌型（拒绝碰牌）1 向听只是持平（+0.8 分/局）、2–3 向听亏 11~15 分，而顺其自然本就有约 14%（1 向听）和成七对。含四归一即成龙七对（20 番）。",
         },
         PatternLesson {
             fan_id: "da_dui_zi",
             name: "大对子",
             value: 5,
-            occurrence_pct: 0.20,
+            occurrence_pct: 1.29,
             difficulty: 2,
             example: tiles(&[0, 0, 0, 1, 1, 1, 2, 2, 2, 21, 21, 21, 22, 22]),
             example_win_tile: Tile(21),
@@ -1035,21 +1038,32 @@ fn build_patterns() -> Vec<PatternLesson> {
             tips: "对子多、碰牌顺利时转型。捉鸡里大对子最大价值是 5 番可直接点胡，不必依赖通行证。",
         },
         PatternLesson {
+            fan_id: "di_long",
+            name: "地龙",
+            value: 20,
+            occurrence_pct: 0.61,
+            difficulty: 4,
+            example: tiles(&[0, 0, 0, 0, 1, 2, 12, 13, 14, 15, 16, 17, 22, 22]),
+            example_win_tile: Tile(2),
+            summary: "标准型和牌，暗手含一整副未杠出的四张同牌（四归一/根），20 番；双地龙 30、三地龙 40，叠清一色再加 10 番。",
+            tips: "四归一必须留在手里当“根”——杠出去只算豆分、不再算地龙；七对含四归一走的则是龙七对 / 清龙背，两条路线互斥。",
+        },
+        PatternLesson {
             fan_id: "qing_yi_se",
             name: "清一色",
             value: 10,
-            occurrence_pct: 0.05,
+            occurrence_pct: 0.08,
             difficulty: 5,
             example: tiles(&[0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 4, 4]),
             example_win_tile: Tile(6),
             summary: "全部牌同一花色，10 番；常与七对 / 大对子 / 单钓叠加成 15–30 番大牌。",
-            tips: "起手同花色 10 张以上（清一色专用 ≤3 向听）才值得改做：实测这是唯一承诺后仍为正收益的路线，每局多赚 0.8~4.5 分；4 向听以上强做每局亏 2~8 分。快速听牌 Bot 不主动做，所以样本中极少。",
+            tips: "起手同花色 10 张以上（清一色专用 ≤3 向听）才考虑改做：专家口径实测只有「3 向听且零滞后」的小桶微正（+2 分/局），一旦慢 1 步或到 4 向听以上，每局亏 3~10 分——对手会防守并抢速度，强做大牌比新手环境更亏。",
         },
         PatternLesson {
             fan_id: "long_qi_dui",
             name: "龙七对",
             value: 20,
-            occurrence_pct: 0.09,
+            occurrence_pct: 0.06,
             difficulty: 3,
             example: tiles(&[0, 0, 0, 0, 1, 1, 2, 2, 9, 9, 10, 10, 11, 11]),
             example_win_tile: Tile(0),
@@ -1071,7 +1085,7 @@ fn build_patterns() -> Vec<PatternLesson> {
             fan_id: "qing_da_dui",
             name: "清大对",
             value: 15,
-            occurrence_pct: 0.0,
+            occurrence_pct: 0.01,
             difficulty: 4,
             example: tiles(&[0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4]),
             example_win_tile: Tile(3),
@@ -1082,7 +1096,7 @@ fn build_patterns() -> Vec<PatternLesson> {
             fan_id: "qing_dan_diao",
             name: "清单钓",
             value: 20,
-            occurrence_pct: 0.004,
+            occurrence_pct: 0.01,
             difficulty: 5,
             example: tiles(&[0, 1, 2, 0, 1, 2, 0, 1, 2, 3, 4, 5, 6, 6]),
             example_win_tile: Tile(6),
@@ -1256,9 +1270,9 @@ fn build_strategies() -> Vec<StrategyLesson> {
             title: "先下叫，再谈番数",
             summary: "向听层级优先于进张，更优先于漂亮牌型：退一步向听去追大牌，长期和牌率会下降。",
             points: vec![
-                "任何导致向听退步的弃牌都要有明确理由：实测只有清一色专用 ≤3 向听时，改做的承诺溢价才为正（+0.8~4.5 分/局）。",
-                "七对路线：起手 5 对以上把它当目标，6 对即听牌；但不要为它拒绝碰牌——顺其自然本就有约 25% 和成七对，锁死反而每局亏 4 分以上。",
-                "大对子路线：对子多、碰牌顺时顺路做；5 番正好可无豆点胡，承诺做牌实测持平，不必硬凑。",
+                "任何导致向听退步的弃牌都要有明确理由：专家口径实测只有清一色专用 ≤2 向听（零滞后）时，改做的承诺溢价才微正（+1.5~2 分/局）。",
+                "七对路线：起手 5 对以上把它当目标，6 对即听牌；但不要为它拒绝碰牌——顺其自然本就有约 14% 和成七对，锁死在 2 向听以上每局亏 11~15 分。",
+                "大对子路线：对子多、碰牌顺时顺路做；5 番正好可无豆点胡，但专家口径下承诺做牌为负（-2 ~ -10 分/局），不必硬凑。",
                 "清一色路线：同花色 10 张以上才值得改做，否则速度损失大于番数收益。",
             ],
         },
@@ -1285,6 +1299,22 @@ fn build_strategies() -> Vec<StrategyLesson> {
                 "本局首张幺鸡 / 乌骨鸡打出会触发冲锋鸡（+3 / +6 番），但被碰杠会转责任鸡赔 2 / 4 番。",
                 "无听牌把握时慎打首张鸡；已听牌或确定不和时再打，收益与风险更平衡。",
                 "未听牌时亮出的鸡要赔给听牌者（包鸡），所以久听不下时先保听牌。",
+            ],
+        },
+        StrategyLesson {
+            id: "win_or_pass",
+            level: 3,
+            level_name: "高手",
+            title: "胡还是过：最终得分的期望对比",
+            summary:
+                "能胡要不要立即胡？引擎枚举所有可能的翻牌鸡算出「现在胡」的期望净分，再与「过牌继续」的三路期望（自摸 / 流局保听 / 对手先和）做比较。",
+            points: vec![
+                "现在胡 = 确定净分：牌型分、豆分即时结算；鸡牌未翻，引擎按牌墙剩余对每种可能指示牌加权求期望，不用猜。",
+                "过牌继续要扣两笔损失：对手可能先和（副露越多概率越高，你连确定收益都拿不到）；多家听牌后流局查叫趋零。",
+                "竞技场实测（2 万+ 配对局）：放过点胡在快攻与专家环境中平均都是 -0.1~-0.6 分/局——除非你握着 10 番以上的七对 / 单钓大口、且三家全门前、牌墙充足，否则直接胡就是最高分策略。",
+                "对局教练会展示完整算式：「现在胡 ≈ +X 分 vs 继续 ≈ +Y 分」，只有 Y 比 X 高出 5 分以上才建议过，其余情况一律拿分。",
+                "反向场景（点炮风险）：对手报听后，放铳期望损失（约 -15~-25 分）大于自己慢手追牌的期望收益——引擎自动进入 fold 模式：宁可退一步向听，也打现物 / 安全张。",
+                "一句话记法：胡牌是确定收益，过牌是在赌三路期望；赌局赢面不到 3:1，不赌。",
             ],
         },
         StrategyLesson {
@@ -1458,10 +1488,16 @@ mod tests {
             assert!(w[0].tenpai_rate_pct.unwrap_or(0.0) >= w[1].tenpai_rate_pct.unwrap_or(0.0));
         }
 
-        // 听牌张数 / 种类越多，和牌率越高
-        for w in t.wait_remaining.windows(2) {
-            assert!(w[0].win_rate_pct <= w[1].win_rate_pct);
-        }
+        // 听牌张数：专家口径下并非单调——4 张的普通嵌张/双碰（多为平胡口径）最差，
+        // ≤3 张的高番口与 ≥9 张多面听都明显更好
+        let worst_wait = t
+            .wait_remaining
+            .iter()
+            .min_by(|a, b| a.win_rate_pct.total_cmp(&b.win_rate_pct))
+            .unwrap();
+        assert_eq!(worst_wait.label, "4 张（双碰 / 嵌边张）");
+        assert!(t.wait_remaining[4].win_rate_pct > worst_wait.win_rate_pct);
+        assert!(t.wait_remaining[0].win_rate_pct > worst_wait.win_rate_pct);
         for w in t.wait_kinds.windows(2) {
             assert!(w[0].win_rate_pct <= w[1].win_rate_pct);
         }
@@ -1484,7 +1520,7 @@ mod tests {
         let ping = t.fan_net.iter().find(|f| f.name == "平胡").unwrap();
         let dan = t.fan_net.iter().find(|f| f.name == "单钓").unwrap();
         assert!(dan.avg_net > ping.avg_net);
-        assert_eq!(ping.count, 80087);
+        assert_eq!(ping.count, 61701);
 
         // 结论非空
         assert!(t.conclusions.len() >= 6);

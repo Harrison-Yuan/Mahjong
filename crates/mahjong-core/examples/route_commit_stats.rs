@@ -2,6 +2,8 @@
 //!
 //! `route.rs` 里的三张标定表（`COMMIT_RATE` / `NATURAL_RATE` / `COMMIT_EDGE`）全部由本工装产出；
 //! 番值表、点胡门槛或行牌逻辑变更后，重跑本工装即可重新标定。
+//! 底座为专家口径（`ExpertBot`：全牌池进张 + 防守 + 报听）：速度臂与三家对手都是 ExpertBot，
+//! 承诺臂在同样的防守与报听逻辑上只替换弃牌评分为路线口径。
 //! - 承诺达成率 = 明确以该路线为目标打牌时做成该牌型的比例；
 //! - 自然达成率 = 按最快向听打（不锁死牌型）时该牌型偶然出现的比例；
 //! - 承诺溢价 = 同桶下「承诺臂场均净分 − 纯速度臂场均净分」（分/局）。
@@ -20,7 +22,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use mahjong_core::advisor;
-use mahjong_core::bot::{Bot, ShantenBot};
+use mahjong_core::bot::{self, Bot, ExpertBot};
 use mahjong_core::fan::{ScoreLineKind, WinFlags};
 use mahjong_core::hand::HandView;
 use mahjong_core::route::{self, RouteKind};
@@ -33,7 +35,7 @@ use mahjong_core::ukeire;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Policy {
-    /// 纯速度（现 ShantenBot 口径）
+    /// 纯速度（专家口径底座：ExpertBot）
     Speed,
     /// 承诺按该路线做牌
     Commit(RouteKind),
@@ -115,8 +117,15 @@ fn route_ukeire(h: &HandView, target: RouteKind, visible: &TileCounts) -> u16 {
     }
 }
 
-/// 14 张待打：按路线口径挑弃牌，返回（牌，弃后距离，弃后路线进张）。
-fn commit_discard(h: &HandView, target: RouteKind, visible: &TileCounts) -> Option<(Tile, i8, u16)> {
+/// 14 张待打：按路线口径挑弃牌（含防守折价），返回（牌，弃后距离，弃后路线进张）。
+fn commit_discard(
+    h: &HandView,
+    target: RouteKind,
+    visible: &TileCounts,
+    th: &[bot::OppThreat],
+    stage: u8,
+    lambda: f32,
+) -> Option<(Tile, i8, u16)> {
     let mut min_d = i8::MAX;
     let mut cands: Vec<Tile> = Vec::new();
     for kind in 0..KIND_COUNT as u8 {
@@ -136,12 +145,20 @@ fn commit_discard(h: &HandView, target: RouteKind, visible: &TileCounts) -> Opti
         }
     }
     let mut best: Option<(Tile, i8, u16)> = None;
+    let mut best_score = f32::MIN;
     for t in cands {
         let mut c = h.concealed;
         c.remove(t);
         let after = HandView::new(c, h.melds.clone());
         let uk = route_ukeire(&after, target, visible);
-        if best.map(|(_, _, b)| uk > b).unwrap_or(true) {
+        // 与 ExpertBot 相同的防守折价；路线已听（min_d==0）时进攻优先
+        let score = if min_d == 0 {
+            uk as f32
+        } else {
+            uk as f32 - lambda * bot::danger_of(t, th, stage) as f32
+        };
+        if score > best_score {
+            best_score = score;
             best = Some((t, min_d, uk));
         }
     }
@@ -152,7 +169,7 @@ fn commit_best_shanten(state: &TableState, seat: Seat, target: RouteKind) -> i8 
     let p = state.player(seat);
     let h = p.hand_view();
     if h.structural_tiles() == 14 {
-        commit_discard(&h, target, &h.visible_counts())
+        commit_discard(&h, target, &h.visible_counts(), &[], 0, 0.0)
             .map(|(_, d, _)| d)
             .unwrap_or(8)
     } else {
@@ -216,8 +233,15 @@ impl Bot for CommitBot {
                 }
                 let p = state.player(seat);
                 let h = p.hand_view();
-                let visible = h.visible_counts();
-                if let Some((t, _, _)) = commit_discard(&h, self.target, &visible) {
+                let visible = bot::table_visible(state, seat);
+                // 与 ExpertBot 一致：首巡能报听即报（+10 番与点胡豁免；legal 内已限定首巡）
+                if let Some(a) = bot::best_declare(state, rules, seat, &visible, &legal) {
+                    return a;
+                }
+                let stage = bot::stage_of(state);
+                let (th, any_ting) = bot::threats(state, seat);
+                let lambda = bot::defense_lambda(stage, any_ting);
+                if let Some((t, _, _)) = commit_discard(&h, self.target, &visible, &th, stage, lambda) {
                     let act = Action::Discard { tile: t };
                     if legal.contains(&act) {
                         return act;
@@ -347,7 +371,7 @@ fn old_recommend(options: &[route::RouteOption], best_shanten: i8) -> RouteKind 
 
 /// 打满一局，返回结束后的状态（未结算返回 None）
 fn play_out_ref(st: &mut TableState, rules: &RuleConfig, policies: &[Policy; 4]) -> Option<TableState> {
-    let speed = ShantenBot;
+    let speed = ExpertBot::default();
     let bots: Vec<CommitBot> = policies
         .iter()
         .filter_map(|p| p.route())

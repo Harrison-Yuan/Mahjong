@@ -1,6 +1,7 @@
-//! 下叫策略统计：采样 N 局四人启发式 Bot 自对弈，统计"如何下叫赢的更多"。
+//! 下叫策略统计：采样 N 局四人 Bot 自对弈，统计"如何下叫赢的更多"。
 //!
-//! 运行：`cargo run --release -p mahjong-core --example tenpai_stats -- 100000`
+//! 运行：`cargo run --release -p mahjong-core --example tenpai_stats -- 100000 expert`
+//! 第二参数为口径：`expert`（默认，高手：全牌池进张 + 防守 + 报听）/ `speed`（纯速度启发式）。
 //!
 //! 统计维度：
 //! - 起手向听 → 下叫率 / 和牌率 / 平均净分；
@@ -12,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use mahjong_core::bot::{Bot, ShantenBot};
+use mahjong_core::bot::{Bot, ExpertBot, ShantenBot};
 use mahjong_core::fan::{ScoreLineKind, WinFlags};
 use mahjong_core::rules::default_ruleset;
 use mahjong_core::settle::Outcome;
@@ -185,8 +186,13 @@ fn run_chunk(
     seed_start: u64,
     seed_end: u64,
     rules: &'static mahjong_core::rules::RuleConfig,
+    expert: bool,
 ) -> Stats {
-    let bot = ShantenBot;
+    let bot: Box<dyn Bot> = if expert {
+        Box::new(ExpertBot::default())
+    } else {
+        Box::new(ShantenBot)
+    };
     let mut s = Stats::default();
 
     for seed in seed_start..seed_end {
@@ -415,6 +421,7 @@ fn print_result_bucket(label: &str, b: &ResultBucket) {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let n: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(10000);
+    let expert = args.get(2).map(|s| s.as_str()) != Some("speed");
     let rules: &'static mahjong_core::rules::RuleConfig = default_ruleset();
     let threads = std::thread::available_parallelism()
         .map(|p| p.get())
@@ -429,7 +436,7 @@ fn main() {
             .map(|t| {
                 let start = t as u64 * chunk;
                 let end = ((t as u64 + 1) * chunk).min(n);
-                scope.spawn(move || run_chunk(start, end, rules))
+                scope.spawn(move || run_chunk(start, end, rules, expert))
             })
             .collect();
         for h in handles {
@@ -437,7 +444,8 @@ fn main() {
         }
     });
     println!(
-        "sample_hands={} threads={} elapsed={:.2}s ({:.1} hands/s)",
+        "bot={} sample_hands={} threads={} elapsed={:.2}s ({:.1} hands/s)",
+        if expert { "expert" } else { "speed" },
         n,
         threads,
         t0.elapsed().as_secs_f64(),
