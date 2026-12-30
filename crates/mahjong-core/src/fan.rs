@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::decompose::{decompose_all, Decomposition, HandForm};
 use crate::hand::HandView;
 use crate::rules::{FanConfig, RuleConfig};
-use crate::tile::{Tile, TileCounts, SUITED_KINDS};
+use crate::tile::{Tile, TileCounts, KIND_COUNT, SUITED_KINDS};
 
 /// 和牌时的上下文标记。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -90,7 +90,8 @@ pub fn score_win(
 
     // 逐个拆解求主番最优集合，跨拆解取最高
     // 比较键：(主番合计, 主番数量越少越好, 单番最大值, 形态)
-    let mut best: Option<(u32, usize, u32, Vec<&FanConfig>, &'static str)> = None;
+    // 同番数时优先七对形态（龙七对 / 清龙背 优先于同番的地龙拆法）
+    let mut best: Option<(u32, usize, u32, bool, Vec<&FanConfig>, &'static str)> = None;
     for decomp in &decomps {
         let hit_ids = main_fan_hits(decomp, hand, win_tile, &pre_counts, flags);
         let hits: Vec<&FanConfig> = hit_ids
@@ -100,19 +101,37 @@ pub fn score_win(
         let chosen = resolve_main_fans(&hits, rules);
         let total: u32 = chosen.iter().map(|f| f.value).sum();
         let max_single = chosen.iter().map(|f| f.value).max().unwrap_or(0);
-        let key = (total, std::cmp::Reverse(chosen.len()), max_single);
+        let is_seven_pairs = decomp.is_seven_pairs();
+        let key = (
+            total,
+            std::cmp::Reverse(chosen.len()),
+            max_single,
+            is_seven_pairs,
+        );
         let is_better = match &best {
             None => true,
-            Some((best_total, best_count, best_max, _, _)) => {
-                key > (*best_total, std::cmp::Reverse(*best_count), *best_max)
+            Some((best_total, best_count, best_max, best_seven, _, _)) => {
+                key > (
+                    *best_total,
+                    std::cmp::Reverse(*best_count),
+                    *best_max,
+                    *best_seven,
+                )
             }
         };
         if is_better {
-            best = Some((total, chosen.len(), max_single, chosen, form_label(decomp)));
+            best = Some((
+                total,
+                chosen.len(),
+                max_single,
+                is_seven_pairs,
+                chosen,
+                form_label(decomp),
+            ));
         }
     }
 
-    let (main_total, _, _, main_fans, form) = best?;
+    let (main_total, _, _, _, main_fans, form) = best?;
     let form = form.to_string();
 
     let mut lines: Vec<ScoreLine> = main_fans
@@ -258,6 +277,12 @@ fn main_fan_hits(
                     ids.push("qing_da_dui".into());
                 }
             }
+            match concealed_quads(hand) {
+                0 => {}
+                1 => ids.push("di_long".into()),
+                2 => ids.push("shuang_di_long".into()),
+                _ => ids.push("san_di_long".into()),
+            }
             if is_single_wait(decomp, win_tile, pre_counts) {
                 ids.push("dan_diao".into());
                 if one_suit {
@@ -279,6 +304,14 @@ fn main_fan_hits(
         ids.push("ping_hu".into());
     }
     ids
+}
+
+/// 暗手中未杠出的四归一（根）数量：某牌种在暗手中恰好 4 张。
+/// 杠出的牌已离开暗手，故不计入（杠另按豆分结算）。
+fn concealed_quads(hand: &HandView) -> u32 {
+    (0..KIND_COUNT as u8)
+        .filter(|&k| hand.concealed.count(Tile(k)) == 4)
+        .count() as u32
 }
 
 /// 单钓将：标准型且和牌张正好组成将牌（和牌前手中该牌仅 1 张）。
@@ -636,6 +669,74 @@ mod tests {
         );
         assert_eq!(fan_ids(&sheet), vec!["tian_hu"]);
         assert_eq!(sheet.fan_total, 31, "天胡 30 + 自摸 1");
+    }
+
+    #[test]
+    fn di_long_single_quad() {
+        // 1111m 123m 456p 789p 55s，和牌张 3m：1m 四归一，20 番
+        let mut indices = vec![0, 0, 0, 0, 1, 2, 12, 13, 14, 15, 16, 17, 22, 22];
+        indices.sort_unstable();
+        let sheet = sheet_of(&indices, 2, WinFlags::default());
+        assert_eq!(fan_ids(&sheet), vec!["di_long"]);
+        assert_eq!(sheet.main_fan_total, 20);
+    }
+
+    #[test]
+    fn di_long_stacks_with_qing_yi_se() {
+        // 1111m 123m 456m 789m 99m：地龙 20 + 清一色 10
+        let mut indices = vec![0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 8, 8];
+        indices.sort_unstable();
+        let sheet = sheet_of(&indices, 2, WinFlags::default());
+        assert_eq!(fan_ids(&sheet), vec!["di_long", "qing_yi_se"]);
+        assert_eq!(sheet.main_fan_total, 30);
+    }
+
+    #[test]
+    fn shuang_di_long() {
+        // 1111m 2222m 3m 456p 99s：两组四归一，双地龙 30
+        let mut indices = vec![0, 0, 0, 0, 1, 1, 1, 1, 2, 12, 13, 14, 26, 26];
+        indices.sort_unstable();
+        let sheet = sheet_of(&indices, 2, WinFlags::default());
+        assert_eq!(fan_ids(&sheet), vec!["shuang_di_long"]);
+        assert_eq!(sheet.main_fan_total, 30);
+    }
+
+    #[test]
+    fn san_di_long_beats_qing_long_qi_dui() {
+        // 1111m 2222m 3333m 55m：七对拆法为清龙背 30；标准型拆法为三地龙 40 + 清一色 10
+        let mut indices = vec![0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4];
+        indices.sort_unstable();
+        let sheet = sheet_of(&indices, 2, WinFlags::default());
+        assert_eq!(fan_ids(&sheet), vec!["san_di_long", "qing_yi_se"]);
+        assert_eq!(sheet.main_fan_total, 50);
+    }
+
+    #[test]
+    fn declared_gang_does_not_count_as_di_long() {
+        // 杠出的四张不在暗手，不计地龙（豆分另行结算）
+        let concealed = counts_of(&[1, 2, 3, 4, 5, 6, 12, 13, 14, 22, 22]);
+        let hand = HandView::new(
+            concealed,
+            vec![crate::hand::Meld::new(
+                crate::hand::MeldKind::GangAn,
+                Tile(0),
+            )],
+        );
+        let sheet = score_win(
+            &hand,
+            Tile(14),
+            WinFlags {
+                has_pass: true,
+                ..Default::default()
+            },
+            default_ruleset(),
+        )
+        .expect("应为和牌");
+        assert!(
+            !fan_ids(&sheet).iter().any(|id| id.ends_with("di_long")),
+            "杠出四归一不应计地龙: {:?}",
+            fan_ids(&sheet)
+        );
     }
 
     #[test]

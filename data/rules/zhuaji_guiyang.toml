@@ -51,7 +51,8 @@ id = "tian_hu"
 name = "天胡"
 value = 30
 excludes = [
-  "qing_long_qi_dui", "di_hu", "qing_qi_dui", "long_qi_dui",
+  "qing_long_qi_dui", "di_hu", "san_di_long", "shuang_di_long", "di_long",
+  "qing_qi_dui", "long_qi_dui",
   "qing_dan_diao", "qing_da_dui", "dan_diao", "qing_yi_se",
   "qi_dui", "da_dui_zi", "ping_hu",
 ]
@@ -69,11 +70,33 @@ id = "di_hu"
 name = "地胡"
 value = 20
 excludes = [
-  "qing_long_qi_dui", "tian_hu", "qing_qi_dui", "long_qi_dui",
+  "qing_long_qi_dui", "tian_hu", "san_di_long", "shuang_di_long", "di_long",
+  "qing_qi_dui", "long_qi_dui",
   "qing_dan_diao", "qing_da_dui", "dan_diao", "qing_yi_se",
   "qi_dui", "da_dui_zi", "ping_hu",
 ]
 detail = "闲家首巡自摸或胡庄家首张"
+
+[[fans]]
+id = "san_di_long"
+name = "三地龙"
+value = 40
+excludes = ["di_long", "shuang_di_long"]
+detail = "标准型和牌，暗手含三组四归一（根）；叠清一色另计清一色"
+
+[[fans]]
+id = "shuang_di_long"
+name = "双地龙"
+value = 30
+excludes = ["di_long", "san_di_long"]
+detail = "标准型和牌，暗手含两组四归一（根）；叠清一色另计清一色"
+
+[[fans]]
+id = "di_long"
+name = "地龙"
+value = 20
+excludes = ["shuang_di_long", "san_di_long"]
+detail = "标准型和牌，暗手含一整副未杠出的四张同牌（四归一/根）；叠清一色另计清一色"
 
 [[fans]]
 id = "qing_qi_dui"
