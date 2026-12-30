@@ -13,6 +13,17 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// release 签名配置：
+// 默认退回 Android 公共调试密钥（~/.android/debug.keystore，别名 androiddebugkey），
+// 好处是 `pnpm android:apk:release` 开箱就能产出可直接安装的 release 包。
+// 正式分发时把这四个环境变量指向真实密钥即可，仓库里不会出现任何凭据：
+//   MAHJONG_KEYSTORE / MAHJONG_KEY_ALIAS / MAHJONG_STORE_PASSWORD / MAHJONG_KEY_PASSWORD
+val releaseKeystore = System.getenv("MAHJONG_KEYSTORE")
+    ?: "${System.getProperty("user.home")}/.android/debug.keystore"
+val releaseKeyAlias = System.getenv("MAHJONG_KEY_ALIAS") ?: "androiddebugkey"
+val releaseStorePassword = System.getenv("MAHJONG_STORE_PASSWORD") ?: "android"
+val releaseKeyPassword = System.getenv("MAHJONG_KEY_PASSWORD") ?: "android"
+
 android {
     compileSdk = 36
     namespace = "com.mahjonglab.studio"
@@ -23,6 +34,16 @@ android {
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        if (file(releaseKeystore).exists()) {
+            create("releaseKey") {
+                storeFile = file(releaseKeystore)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -43,6 +64,9 @@ android {
                     .plus(getDefaultProguardFile("proguard-android-optimize.txt"))
                     .toList().toTypedArray()
             )
+            if (signingConfigs.names.contains("releaseKey")) {
+                signingConfig = signingConfigs.getByName("releaseKey")
+            }
         }
     }
     kotlinOptions {

@@ -8,7 +8,11 @@
     "dev:web": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "android:clean": "node -e \"for (const p of ['src-tauri/gen/android/app/build/outputs','src-tauri/gen/android/app/build/intermediates/apk']) require('fs').rmSync(p, { recursive: true, force: true })\"",
+    "android:apk": "pnpm android:clean && tauri android build --debug --apk --target aarch64",
+    "android:apk:release": "pnpm android:clean && tauri android build --apk --target aarch64",
+    "android:aab": "pnpm android:clean && tauri android build --target aarch64"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",
