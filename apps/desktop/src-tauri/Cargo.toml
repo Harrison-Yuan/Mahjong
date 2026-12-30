@@ -3,7 +3,7 @@ name = "mahjong-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "麻将成长实验室 · Tauri 2 薄壳（命令转发与序列化）"
+description = "巅峰麻将 · Tauri 2 薄壳（命令转发与序列化）"
 
 [lib]
 name = "mahjong_app_lib"

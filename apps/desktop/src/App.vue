@@ -131,7 +131,7 @@ function onGlobalKey(e: KeyboardEvent) {
       <div class="brand">
         <span class="logo" aria-hidden="true">麻</span>
         <div>
-          <h1>麻将成长实验室</h1>
+          <h1>巅峰麻将</h1>
           <p>贵州捉鸡 · 随机牌局分析</p>
         </div>
       </div>

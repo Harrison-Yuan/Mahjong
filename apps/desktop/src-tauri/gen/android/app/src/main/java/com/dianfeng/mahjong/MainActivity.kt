@@ -1,4 +1,4 @@
-package com.mahjonglab.studio
+package com.dianfeng.mahjong
 
 import android.os.Bundle
 import android.view.View

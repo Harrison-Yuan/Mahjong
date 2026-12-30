@@ -26,10 +26,10 @@ val releaseKeyPassword = System.getenv("MAHJONG_KEY_PASSWORD") ?: "android"
 
 android {
     compileSdk = 36
-    namespace = "com.mahjonglab.studio"
+    namespace = "com.dianfeng.mahjong"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "com.mahjonglab.studio"
+        applicationId = "com.dianfeng.mahjong"
         minSdk = 24
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

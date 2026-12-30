@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "MahjongLab",
+  "productName": "DianfengMahjong",
   "version": "0.1.0",
-  "identifier": "com.mahjonglab.studio",
+  "identifier": "com.dianfeng.mahjong",
   "build": {
     "beforeDevCommand": "pnpm dev:web",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "麻将成长实验室",
+        "title": "巅峰麻将",
         "width": 1280,
         "height": 900,
         "minWidth": 980,
@@ -34,6 +34,9 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "macOS": {
+      "infoPlist": "Info.plist"
+    }
   }
 }

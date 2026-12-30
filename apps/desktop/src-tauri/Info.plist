@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 对外产品名：程序坞、菜单栏与 Finder 均显示「巅峰麻将」，
+	     bundle 内部的可执行文件名仍受 Tauri 限制使用 ASCII -->
+	<key>CFBundleDisplayName</key>
+	<string>巅峰麻将</string>
+	<key>CFBundleName</key>
+	<string>巅峰麻将</string>
+</dict>
+</plist>
