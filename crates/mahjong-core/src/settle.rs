@@ -268,12 +268,7 @@ pub fn settle_draw(state: &mut TableState, rules: &RuleConfig) -> Settlement {
                 lines.push(SettleLine {
                     id: "chajiao".into(),
                     label: format!("查叫赔付 {} 番", fan_val),
-                    detail: format!(
-                        "{} 未听牌，向听牌玩家 {} 赔付其听牌型 {} 番",
-                        Seat(q as u8),
-                        p_seat,
-                        fan_val
-                    ),
+                    detail: format!("未听牌，向听牌玩家赔付其最大听牌型 {} 番", fan_val),
                     kind: "chajiao".into(),
                     fan: fan_val,
                     from: Some(Seat(q as u8)),

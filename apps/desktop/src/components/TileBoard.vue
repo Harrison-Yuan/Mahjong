@@ -318,19 +318,18 @@ const sides = computed(() => [
   }
 }
 
-/* 手机：先看本家手牌（高频），再看牌墙与对家，上下家并排一行省空间 */
+/* 手机：真实牌桌视角（本家下方 / 对家上方 / 上家左 / 下家右 / 牌墙居中） */
 @media (max-width: 720px) {
   .board {
     grid-template-areas:
-      'bottom bottom'
-      'center center'
-      'top top'
-      'left right';
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      'top top top'
+      'left center right'
+      'bottom bottom bottom';
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) minmax(0, 1fr);
     grid-template-rows: auto;
     min-height: auto;
-    padding: 12px 10px 14px;
-    gap: 8px;
+    padding: 10px 6px 12px;
+    gap: 6px;
     border-radius: 16px;
   }
 
@@ -362,16 +361,16 @@ const sides = computed(() => [
   }
 
   .wall {
-    padding: 12px 18px;
-    gap: 6px;
+    padding: 9px 10px;
+    gap: 5px;
   }
 
   .wall-label {
-    font-size: 13px;
+    font-size: 12px;
   }
 
   .wall-sub {
-    font-size: 11px;
+    font-size: 10.5px;
   }
 }
 </style>

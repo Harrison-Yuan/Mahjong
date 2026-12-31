@@ -8,6 +8,7 @@ import {
   type ReplayStatsView,
 } from '../api'
 import { useReplayHistory } from '../composables/useReplayHistory'
+import { groupSettleLines } from '../settlement'
 
 const SEAT_NAMES = ['本家', '下家', '对家', '上家']
 
@@ -22,6 +23,7 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 let timer: number | null = null
 
+const settleGroups = computed(() => groupSettleLines(frame.value?.settlement?.lines ?? []))
 const selected = computed(() => items.value.find((x) => x.id === selectedId.value) ?? null)
 const totalSteps = computed(() => selected.value?.record.actions.length ?? 0)
 const stepLabel = computed(() => `${step.value} / ${totalSteps.value}`)
@@ -311,12 +313,25 @@ onBeforeUnmount(() => {
               <b>+{{ l.value }} 番</b>
             </div>
           </div>
-          <div v-if="frame.settlement.lines.length" class="settle-lines">
-            <div v-for="(l, i) in frame.settlement.lines" :key="`${l.id}-${i}`" class="settle-line">
-              <span class="settle-kind">{{ l.kind }}</span>
-              <span class="settle-label">{{ l.label }}</span>
-              <span class="muted">{{ l.detail }}</span>
-              <b v-if="l.from !== null">{{ signed(-l.amount) }} → {{ signed(l.amount) }}</b>
+          <div v-if="settleGroups.length" class="settle-lines">
+            <div
+              v-for="g in settleGroups"
+              :key="g.key"
+              class="settle-line"
+              :class="{ 'settle-line--mine': g.involvesSelf }"
+            >
+              <span class="settle-kind">{{ g.kindLabel }}</span>
+              <span class="settle-label">{{ g.label }}</span>
+              <span v-if="g.payers.length" class="settle-transfer">
+                <template v-if="g.payers.length === 1">
+                  {{ seatName(g.payers[0]) }} → {{ seatName(g.to) }} · {{ g.totalAmount }} 分
+                </template>
+                <template v-else>
+                  {{ g.payers.map(seatName).join('、') }} → {{ seatName(g.to) }} · 各付
+                  {{ g.perAmount }} 分（共 {{ g.totalAmount }} 分）
+                </template>
+              </span>
+              <span v-if="g.detail" class="muted">{{ g.detail }}</span>
             </div>
           </div>
         </section>
@@ -617,6 +632,18 @@ onBeforeUnmount(() => {
   gap: 6px 10px;
   align-items: baseline;
   font-size: 12px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+
+.settle-line--mine {
+  border-color: var(--gold-border);
+  background: var(--gold-bg);
+}
+
+.settle-transfer {
+  color: var(--ink-dim);
 }
 
 .settle-kind {

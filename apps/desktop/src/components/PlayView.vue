@@ -18,6 +18,7 @@ import {
   type TableReadView,
 } from '../api'
 import { loadReplays, saveReplay } from '../composables/useReplayHistory'
+import { groupSettleLines } from '../settlement'
 
 const SEAT_NAMES = ['本家', '下家', '对家', '上家']
 
@@ -352,6 +353,7 @@ onMounted(async () => {
 
 const settlement = computed(() => state.value?.settlement ?? null)
 const humanTurn = computed(() => !!state.value?.isHumanTurn && !settlement.value)
+const settleGroups = computed(() => groupSettleLines(settlement.value?.lines ?? []))
 
 const coachMiniAction = computed(() => {
   const c = coach.value
@@ -1216,19 +1218,30 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         </p>
       </div>
 
-      <div v-if="settlement.lines.length" class="settle-block">
+      <div v-if="settleGroups.length" class="settle-block">
         <h3>结算明细</h3>
         <div class="settle-lines">
-          <div v-for="(l, i) in settlement.lines" :key="`${l.id}-${i}`" class="settle-line">
-            <span class="kind-tag" :class="`kind-tag--${l.kind}`">{{ l.kind }}</span>
+          <div
+            v-for="g in settleGroups"
+            :key="g.key"
+            class="settle-line"
+            :class="{ 'settle-line--mine': g.involvesSelf }"
+          >
+            <span class="kind-tag" :class="`kind-tag--${g.kind}`">{{ g.kindLabel }}</span>
             <div class="settle-line-body">
               <div class="settle-line-title">
-                <b>{{ l.label }}</b>
-                <span v-if="l.from !== null" class="muted">
-                  {{ seatName(l.from) }} → {{ seatName(l.to) }} · {{ l.amount }} 分
+                <b>{{ g.label }}</b>
+                <span v-if="!g.payers.length" class="muted">仅说明</span>
+                <span v-else-if="g.payers.length === 1" class="settle-transfer">
+                  {{ seatName(g.payers[0]) }} → {{ seatName(g.to) }} ·
+                  <b>{{ g.totalAmount }} 分</b>
+                </span>
+                <span v-else class="settle-transfer">
+                  {{ g.payers.map(seatName).join('、') }} → {{ seatName(g.to) }} · 各付
+                  {{ g.perAmount }} 分（共 <b>{{ g.totalAmount }} 分</b>）
                 </span>
               </div>
-              <span class="muted">{{ l.detail }}</span>
+              <span v-if="g.detail" class="muted">{{ g.detail }}</span>
             </div>
           </div>
         </div>
@@ -2470,6 +2483,22 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   padding: 7px 10px;
   border-radius: 10px;
   background: var(--card-soft);
+  border: 1px solid transparent;
+}
+
+/* 涉及本家的结算行轻微高亮，方便一眼看出自己的收支 */
+.settle-line--mine {
+  border-color: var(--gold-border);
+  background: var(--gold-bg);
+}
+
+.settle-transfer {
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.settle-transfer b {
+  color: var(--ink);
 }
 
 .settle-line-body {
@@ -2696,16 +2725,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   }
 
   .play-grid {
-    padding: 12px 8px 14px;
-    gap: 8px;
+    padding: 10px 6px 12px;
+    gap: 6px;
     border-radius: 16px;
-    /* 高频优先：本家手牌置顶，牌墙次之，上/下家并排一行 */
+    /* 真实牌桌视角：本家在下方，对家在上方，上家在左、下家在右，牌墙居中 */
     grid-template-areas:
-      'bottom bottom'
-      'center center'
-      'top top'
-      'left right';
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      'top top top'
+      'left center right'
+      'bottom bottom bottom';
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) minmax(0, 1fr);
   }
 
   .pseat {
@@ -2713,7 +2741,22 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   }
 
   .center-card {
-    padding: 12px 14px;
+    padding: 9px 8px;
+    gap: 5px;
+  }
+
+  .wall-label {
+    font-size: 12px;
+  }
+
+  .wall-label b {
+    font-size: 17px;
+  }
+
+  .chicken-row {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
   }
 
   .hand {
