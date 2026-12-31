@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AnalyzeView from './AnalyzeView.vue'
+import PlayTable3D from './PlayTable3D.vue'
+import TileBack from './TileBack.vue'
 import TileFace from './TileFace.vue'
 import {
   getPlayCoach,
@@ -35,6 +37,8 @@ const coachTab = ref<'coach' | 'read' | 'memory'>('coach')
 const tingMode = ref(false)
 /** 对局页子页签：实战对局 / 单局分析（原随机牌局分析） */
 const subView = ref<'play' | 'analyze'>('play')
+/** WebGL 3D 牌桌；不可用时回退到 2D 牌桌 */
+const use3D = ref(true)
 
 function dangerClass(score: number): string {
   if (score >= 75) return 'danger--high'
@@ -155,12 +159,29 @@ const clickableTiles = computed(() => {
   if (tingMode.value && tingOptions.value.length) return new Set(tingByTile.value.keys())
   return selectableTiles.value
 })
+const clickableList = computed(() => [...clickableTiles.value])
+const recommendedList = computed(() => coach.value?.recommendedTiles.map((t) => t.index) ?? [])
 
 function seatName(seat: number): string {
   return SEAT_NAMES[seat] ?? `座位${seat}`
 }
 
-/** 点一张牌就立刻执行（出牌 / 报听），不再要求再点一次确认 */
+/** 第一次点牌抬起选中，再点同一张牌打出；点其他牌则切换选中 */
+function handleTilePick(index: number) {
+  if (loading.value || !humanTurn.value) return
+  if (!clickableTiles.value.has(index)) return
+  if (selectedTile.value === index) {
+    playTile(index)
+    return
+  }
+  selectedTile.value = index
+}
+
+function clearTileSelection() {
+  if (!loading.value) selectedTile.value = null
+}
+
+/** 执行出牌 / 报听（由二次点击、键盘确认或动作按钮触发） */
 function playTile(index: number) {
   if (loading.value || !humanTurn.value) return
   if (tingMode.value && tingOptions.value.length) {
@@ -373,6 +394,13 @@ const coachMiniMetrics = computed(() => {
 })
 
 const coachMiniReason = computed(() => coach.value?.reasons[0] ?? '')
+
+/** 上下家手牌立体感：越靠下（离本家越近）的牌略大，形成近大远小 */
+function sideBackStyle(n: number, total: number): Record<string, string> {
+  const t = total > 1 ? (n - 1) / (total - 1) : 1
+  const scale = 0.82 + 0.18 * t
+  return { '--side-scale': scale.toFixed(3) }
+}
 
 function actionButtonClass(type: string): string {
   if (type === 'win') return 'act-btn act-btn--win'
@@ -895,7 +923,88 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       </aside>
 
       <div class="cockpit-main">
-    <div v-if="state" class="play-grid">
+    <!-- Three.js 真实透视牌桌：立体牌块 / 立牌手背 / 牌河平铺 / 光影 -->
+    <div v-if="state && use3D" class="play3d-wrap">
+      <PlayTable3D
+        :state="state"
+        :selected-tile="selectedTile"
+        :clickable-tiles="clickableList"
+        :recommended-tiles="recommendedList"
+        :coach-enabled="coachEnabled"
+        :loading="loading"
+        @pick="handleTilePick"
+        @deselect="clearTileSelection"
+        @fallback="use3D = false"
+      />
+
+      <!-- 座位 HUD（DOM 覆盖层，不参与 3D 拾取） -->
+      <div class="seat-hud seat-hud--top">
+        <div class="pseat-head">
+          <span class="pseat-name">对家</span>
+          <span v-if="top.isDealer" class="dealer-badge">庄</span>
+          <span v-if="top.declaredTing" class="tag tag--gold">报听</span>
+          <span v-if="top.hasPass" class="tag tag--green">有豆</span>
+          <span v-if="top.passedWin" class="tag tag--pass">过水</span>
+          <span class="muted">{{ top.handCount }} 张</span>
+        </div>
+      </div>
+      <div class="seat-hud seat-hud--left">
+        <div class="pseat-head pseat-head--wrap">
+          <span class="pseat-name">上家</span>
+          <span v-if="left.isDealer" class="dealer-badge">庄</span>
+          <span v-if="left.declaredTing" class="tag tag--gold">报听</span>
+          <span v-if="left.hasPass" class="tag tag--green">有豆</span>
+          <span v-if="left.passedWin" class="tag tag--pass">过水</span>
+          <span class="muted">{{ left.handCount }} 张</span>
+        </div>
+      </div>
+      <div class="seat-hud seat-hud--right">
+        <div class="pseat-head pseat-head--wrap">
+          <span class="pseat-name">下家</span>
+          <span v-if="right.isDealer" class="dealer-badge">庄</span>
+          <span v-if="right.declaredTing" class="tag tag--gold">报听</span>
+          <span v-if="right.hasPass" class="tag tag--green">有豆</span>
+          <span v-if="right.passedWin" class="tag tag--pass">过水</span>
+          <span class="muted">{{ right.handCount }} 张</span>
+        </div>
+      </div>
+      <div class="seat-hud seat-hud--bottom">
+        <div class="pseat-head">
+          <span class="pseat-name">本家</span>
+          <span v-if="self.isDealer" class="dealer-badge">庄</span>
+          <span v-if="self.declaredTing" class="tag tag--gold">报听</span>
+          <span v-if="self.hasPass" class="tag tag--green">有豆</span>
+          <span v-if="self.passedWin" class="tag tag--pass">过水</span>
+          <span class="muted">{{ self.handCount }} 张</span>
+        </div>
+      </div>
+
+      <!-- 桌心 HUD：牌墙 / 翻牌鸡 / 轮次提示 -->
+      <div class="center-hud">
+        <p class="wall-label">牌墙剩余 <b>{{ state.wallRemaining }}</b></p>
+        <span v-if="state.wallRemaining === 0 && !settlement" class="tag tag--gold">
+          {{ state.phase === 'claim' ? '河底捞鱼（最后一张弃牌）' : '海底牌（最后一张）' }}
+        </span>
+        <div class="chicken-row">
+          <template v-if="state.chickens.indicator">
+            <span class="muted">翻牌鸡</span>
+            <span class="center-chicken-tile">{{
+              state.chickens.chickenTile?.label ?? ''
+            }}</span>
+            <span v-if="state.chickens.goldYaoji" class="tag tag--gold">金幺鸡</span>
+            <span v-if="state.chickens.goldWuguji" class="tag tag--gold">金乌骨鸡</span>
+          </template>
+          <span v-else class="muted">幺鸡 1番 · 乌骨鸡 2番</span>
+        </div>
+        <p v-if="humanTurn" class="turn-hint">
+          {{ state.phase === 'claim' ? '等待你决定是否碰 / 杠 / 胡' : '轮到你出牌' }}
+        </p>
+        <p v-else-if="!settlement" class="turn-hint muted">对手行动中…</p>
+      </div>
+    </div>
+
+    <!-- 2D 回退牌桌（WebGL 不可用或上下文丢失时） -->
+    <div v-if="state && !use3D" class="play-grid">
       <section
         class="pseat pseat--top"
         :class="{ 'pseat--current': top.isCurrent, 'pseat--dealer': top.isDealer }"
@@ -912,31 +1021,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           >过水</span>
           <span class="muted">手牌 {{ top.handCount }} 张</span>
         </div>
+        <!-- 对家手牌只露背面，一排摆开 -->
+        <div v-if="top.handCount" class="hand-backs hand-backs--top">
+          <TileBack v-for="n in top.handCount" :key="`top-b-${n}`" size="s" />
+        </div>
         <div v-if="top.melds.length" class="melds">
           <div v-for="(m, i) in top.melds" :key="i" class="meld">
             <TileFace :index="m.tile.index" :suit="m.tile.suit" :rank="m.tile.rank" size="s" />
             <span class="meld-label">{{ m.label }}</span>
           </div>
-        </div>
-        <div class="river">
-          <TileFace
-            v-for="(d, i) in top.discards"
-            :key="i"
-            :index="d.tile.index"
-            :suit="d.tile.suit"
-            :rank="d.tile.rank"
-            size="xs"
-          />
-        </div>
-        <div v-if="top.hand.length" class="hand-reveal">
-          <TileFace
-            v-for="(t, i) in top.hand"
-            :key="i"
-            :index="t.index"
-            :suit="t.suit"
-            :rank="t.rank"
-            size="s"
-          />
         </div>
       </section>
 
@@ -961,59 +1054,95 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           >过水</span>
           <span class="muted">{{ side.player.handCount }} 张</span>
         </div>
+        <!-- 上下家手牌：侧面视角，只看到立牌厚度 -->
+        <div
+          v-if="side.player.handCount"
+          class="hand-backs hand-backs--side"
+          :class="`hand-backs--${side.key}`"
+        >
+          <TileBack
+            v-for="n in side.player.handCount"
+            :key="`${side.key}-b-${n}`"
+            size="s"
+            :style="sideBackStyle(n, side.player.handCount)"
+          />
+        </div>
         <div v-if="side.player.melds.length" class="melds melds--narrow">
           <div v-for="(m, i) in side.player.melds" :key="i" class="meld">
             <TileFace :index="m.tile.index" :suit="m.tile.suit" :rank="m.tile.rank" size="xs" />
           </div>
         </div>
-        <div class="river river--narrow">
-          <TileFace
-            v-for="(d, i) in side.player.discards"
-            :key="i"
-            :index="d.tile.index"
-            :suit="d.tile.suit"
-            :rank="d.tile.rank"
-            size="xs"
-          />
-        </div>
-        <div v-if="side.player.hand.length" class="hand-reveal hand-reveal--narrow">
-          <TileFace
-            v-for="(t, i) in side.player.hand"
-            :key="i"
-            :index="t.index"
-            :suit="t.suit"
-            :rank="t.rank"
-            size="xs"
-          />
-        </div>
       </section>
 
+      <!-- 牌桌中央：四家牌河按真实方位摆在中间 -->
       <div class="center">
-        <div class="center-card">
-          <p class="wall-label">牌墙剩余 <b>{{ state.wallRemaining }}</b></p>
-          <p v-if="state.wallRemaining === 0 && !settlement" class="wall-last-tag">
-            <span class="tag tag--gold" title="牌墙已摸完：当前自摸和牌计海底捞月，打出的最后一张被胡计河底捞鱼">
-              {{ state.phase === 'claim' ? '河底捞鱼（最后一张弃牌）' : '海底牌（最后一张）' }}
-            </span>
-          </p>
-          <div class="chicken-row">
-            <template v-if="state.chickens.indicator">
-              <span class="muted">翻牌鸡</span>
-              <TileFace
-                :index="state.chickens.chickenTile!.index"
-                :suit="state.chickens.chickenTile!.suit"
-                :rank="state.chickens.chickenTile!.rank"
-                size="xs"
-              />
-              <span v-if="state.chickens.goldYaoji" class="tag tag--gold">金幺鸡</span>
-              <span v-if="state.chickens.goldWuguji" class="tag tag--gold">金乌骨鸡</span>
-            </template>
-            <span v-else class="muted">幺鸡 1番 · 乌骨鸡 2番</span>
+        <div class="table-center">
+          <div class="river-zone river-zone--top" aria-label="对家牌河">
+            <TileFace
+              v-for="(d, i) in top.discards"
+              :key="`top-r-${i}`"
+              :index="d.tile.index"
+              :suit="d.tile.suit"
+              :rank="d.tile.rank"
+              size="xs"
+            />
           </div>
-          <p v-if="humanTurn" class="turn-hint">
-            {{ state.phase === 'claim' ? '等待你决定是否碰 / 杠 / 胡' : '轮到你出牌' }}
-          </p>
-          <p v-else-if="!settlement" class="turn-hint muted">对手行动中…</p>
+          <div class="river-zone river-zone--left" aria-label="上家牌河">
+            <TileFace
+              v-for="(d, i) in left.discards"
+              :key="`left-r-${i}`"
+              :index="d.tile.index"
+              :suit="d.tile.suit"
+              :rank="d.tile.rank"
+              size="xs"
+            />
+          </div>
+          <div class="center-card">
+            <p class="wall-label">牌墙剩余 <b>{{ state.wallRemaining }}</b></p>
+            <p v-if="state.wallRemaining === 0 && !settlement" class="wall-last-tag">
+              <span class="tag tag--gold" title="牌墙已摸完：当前自摸和牌计海底捞月，打出的最后一张被胡计河底捞鱼">
+                {{ state.phase === 'claim' ? '河底捞鱼（最后一张弃牌）' : '海底牌（最后一张）' }}
+              </span>
+            </p>
+            <div class="chicken-row">
+              <template v-if="state.chickens.indicator">
+                <span class="muted">翻牌鸡</span>
+                <TileFace
+                  :index="state.chickens.chickenTile!.index"
+                  :suit="state.chickens.chickenTile!.suit"
+                  :rank="state.chickens.chickenTile!.rank"
+                  size="xs"
+                />
+                <span v-if="state.chickens.goldYaoji" class="tag tag--gold">金幺鸡</span>
+                <span v-if="state.chickens.goldWuguji" class="tag tag--gold">金乌骨鸡</span>
+              </template>
+              <span v-else class="muted">幺鸡 1番 · 乌骨鸡 2番</span>
+            </div>
+            <p v-if="humanTurn" class="turn-hint">
+              {{ state.phase === 'claim' ? '等待你决定是否碰 / 杠 / 胡' : '轮到你出牌' }}
+            </p>
+            <p v-else-if="!settlement" class="turn-hint muted">对手行动中…</p>
+          </div>
+          <div class="river-zone river-zone--right" aria-label="下家牌河">
+            <TileFace
+              v-for="(d, i) in right.discards"
+              :key="`right-r-${i}`"
+              :index="d.tile.index"
+              :suit="d.tile.suit"
+              :rank="d.tile.rank"
+              size="xs"
+            />
+          </div>
+          <div class="river-zone river-zone--bottom" aria-label="本家牌河">
+            <TileFace
+              v-for="(d, i) in self.discards"
+              :key="`self-r-${i}`"
+              :index="d.tile.index"
+              :suit="d.tile.suit"
+              :rank="d.tile.rank"
+              size="xs"
+            />
+          </div>
         </div>
       </div>
 
@@ -1040,44 +1169,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           </div>
         </div>
 
-        <!-- 上一手评价：贴在出牌区，不用回头找 -->
-        <p v-if="lastEval" class="last-eval last-eval--inline" :class="lastEval.ok ? 'last-eval--ok' : 'last-eval--bad'">
-          {{ lastEval.text }}
-        </p>
-
-        <!-- 手机教练摘要：建议 + 关键数据 + 一句话理由，抬头就能看到 -->
-        <section v-if="coachEnabled && coach && humanTurn" class="coach-mini">
-          <div class="coach-mini-main">
-            <div class="coach-mini-line">
-              <b class="coach-mini-action">{{ coachMiniAction }}</b>
-              <span v-if="coachMiniMetrics" class="coach-mini-metrics">{{ coachMiniMetrics }}</span>
-            </div>
-            <p v-if="coachMiniReason" class="coach-mini-reason">{{ coachMiniReason }}</p>
-          </div>
-          <button type="button" class="coach-mini-more" @click="openCoach('coach')">详细</button>
-        </section>
-
-        <!-- 首巡可报听：切一次模式，点牌即报听；默认点牌就是普通出牌 -->
-        <div v-if="humanTurn && tingOptions.length" class="ting-bar">
-          <span class="ting-bar-label">首巡可报听</span>
-          <button
-            type="button"
-            class="ting-opt"
-            :class="{ 'ting-opt--on': !tingMode }"
-            @click="tingMode = false"
-          >
-            正常出牌
-          </button>
-          <button
-            type="button"
-            class="ting-opt"
-            :class="{ 'ting-opt--on': tingMode }"
-            @click="tingMode = true"
-          >
-            报听并打出
-          </button>
-        </div>
-
         <div class="hand hand--large">
           <button
             v-for="(t, i) in self.hand"
@@ -1092,7 +1183,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               'tile-btn--disabled': humanTurn && !clickableTiles.has(t.index),
             }"
             :disabled="loading || !humanTurn || !clickableTiles.has(t.index)"
-            @click="playTile(t.index)"
+            @click="handleTilePick(t.index)"
           >
             <TileFace :index="t.index" :suit="t.suit" :rank="t.rank" size="l" />
             <span
@@ -1105,64 +1196,92 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             </span>
           </button>
         </div>
-        <div v-if="self.discards.length" class="river">
-          <TileFace
-            v-for="(d, i) in self.discards"
-            :key="i"
-            :index="d.tile.index"
-            :suit="d.tile.suit"
-            :rank="d.tile.rank"
-            size="xs"
-          />
-        </div>
-
-        <div v-if="humanTurn" class="actions">
-          <template v-if="specialActions.length">
-            <button
-              v-for="a in specialActions"
-              :key="a.type + (a.tile?.index ?? '')"
-              type="button"
-              class="act-btn"
-              :class="actionButtonClass(a.type)"
-              :disabled="loading"
-              @click="runAction(a.action)"
-            >
-              {{ a.label }}
-            </button>
-          </template>
-
-          <template v-if="discardOptions.length === 1">
-            <button
-              type="button"
-              class="act-btn act-btn--primary"
-              :disabled="loading"
-              @click="runAction(discardOptions[0].action)"
-            >
-              {{ discardOptions[0].label }}
-            </button>
-          </template>
-
-          <template v-if="selectedOptions.length">
-            <button
-              v-for="o in selectedOptions"
-              :key="o.type"
-              type="button"
-              class="act-btn act-btn--primary"
-              :disabled="loading"
-              @click="runAction(o.action)"
-            >
-              {{ o.label }}<kbd v-if="o.type !== 'declare_ting'" class="kbd">Enter</kbd>
-            </button>
-          </template>
-
-          <span
-            v-if="discardOptions.length > 1 && !selectedOptions.length"
-            class="hint muted"
-          >
-            点手牌直接出牌（点一次就打出）<span class="kbd-strip">（<kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd> 移动 · <kbd class="kbd">Enter</kbd> 打出 · <kbd class="kbd">H</kbd> 交给教练）</span>
-          </span>
-        </div>
       </section>
+    </div>
+
+    <!-- 出牌区控制（3D / 2D 共用）：上一手评价、教练摘要、报听切换、动作按钮 -->
+    <div v-if="state && !settlement" class="play-controls">
+      <p v-if="lastEval" class="last-eval last-eval--inline" :class="lastEval.ok ? 'last-eval--ok' : 'last-eval--bad'">
+        {{ lastEval.text }}
+      </p>
+
+      <section v-if="coachEnabled && coach && humanTurn" class="coach-mini">
+        <div class="coach-mini-main">
+          <div class="coach-mini-line">
+            <b class="coach-mini-action">{{ coachMiniAction }}</b>
+            <span v-if="coachMiniMetrics" class="coach-mini-metrics">{{ coachMiniMetrics }}</span>
+          </div>
+          <p v-if="coachMiniReason" class="coach-mini-reason">{{ coachMiniReason }}</p>
+        </div>
+        <button type="button" class="coach-mini-more" @click="openCoach('coach')">详细</button>
+      </section>
+
+      <div v-if="humanTurn && tingOptions.length" class="ting-bar">
+        <span class="ting-bar-label">首巡可报听</span>
+        <button
+          type="button"
+          class="ting-opt"
+          :class="{ 'ting-opt--on': !tingMode }"
+          @click="tingMode = false"
+        >
+          正常出牌
+        </button>
+        <button
+          type="button"
+          class="ting-opt"
+          :class="{ 'ting-opt--on': tingMode }"
+          @click="tingMode = true"
+        >
+          报听并打出
+        </button>
+      </div>
+
+      <div v-if="humanTurn" class="actions">
+        <template v-if="specialActions.length">
+          <button
+            v-for="a in specialActions"
+            :key="a.type + (a.tile?.index ?? '')"
+            type="button"
+            class="act-btn"
+            :class="actionButtonClass(a.type)"
+            :disabled="loading"
+            @click="runAction(a.action)"
+          >
+            {{ a.label }}
+          </button>
+        </template>
+
+        <template v-if="discardOptions.length === 1">
+          <button
+            type="button"
+            class="act-btn act-btn--primary"
+            :disabled="loading"
+            @click="runAction(discardOptions[0].action)"
+          >
+            {{ discardOptions[0].label }}
+          </button>
+        </template>
+
+        <template v-if="selectedOptions.length">
+          <button
+            v-for="o in selectedOptions"
+            :key="o.type"
+            type="button"
+            class="act-btn act-btn--primary"
+            :disabled="loading"
+            @click="runAction(o.action)"
+          >
+            {{ o.label }}<kbd v-if="o.type !== 'declare_ting'" class="kbd">Enter</kbd>
+          </button>
+        </template>
+
+        <span
+          v-if="discardOptions.length > 1 && !selectedOptions.length"
+          class="hint muted"
+        >
+          点手牌抬起，再点一次打出（点其他牌切换）<span class="kbd-strip">（<kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd> 移动 · <kbd class="kbd">Enter</kbd> 打出 · <kbd class="kbd">H</kbd> 交给教练）</span>
+        </span>
+      </div>
     </div>
 
     <section v-if="settlement" class="settle">
@@ -1272,6 +1391,139 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   gap: 3px;
   max-width: 100%;
   overflow-x: auto;
+}
+
+/* Three.js 3D 牌桌容器 + DOM HUD 覆盖层 */
+.play3d-wrap {
+  position: relative;
+  height: clamp(430px, 60vh, 620px);
+  border-radius: 18px;
+  overflow: hidden;
+  border: 2px solid var(--felt-border);
+  background: #1c2b23;
+  box-shadow: var(--shadow-soft);
+}
+
+.play-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.seat-hud {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgba(16, 28, 22, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.seat-hud .pseat-head {
+  color: rgba(243, 236, 217, 0.82);
+  font-size: 11.5px;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.seat-hud .pseat-name {
+  color: #fff;
+}
+
+.seat-hud .muted {
+  color: rgba(243, 236, 217, 0.72);
+  font-size: 11px;
+}
+
+.seat-hud--top {
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.seat-hud--left {
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 32%;
+}
+
+.seat-hud--right {
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 32%;
+}
+
+.seat-hud--right .pseat-head {
+  justify-content: flex-end;
+}
+
+.seat-hud--bottom {
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.center-hud {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  max-width: 42%;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(18, 30, 24, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  color: #f3ecd9;
+  text-align: center;
+  pointer-events: none;
+}
+
+.center-hud .wall-label {
+  margin: 0;
+  font-size: 11.5px;
+  color: rgba(243, 236, 217, 0.82);
+}
+
+.center-hud .wall-label b {
+  color: #f0d28c;
+  font-size: 18px;
+}
+
+.center-hud .muted {
+  color: rgba(243, 236, 217, 0.78);
+  font-size: 10.5px;
+}
+
+.center-hud .chicken-row {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+.center-hud .turn-hint {
+  margin: 0;
+  color: #f5d590;
+  font-size: 11.5px;
+}
+
+.center-chicken-tile {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .subnav-btn {
@@ -2184,6 +2436,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   flex-wrap: wrap;
   gap: 6px;
   justify-content: center;
+  /* 碰杠明牌平放在桌边，跟随桌面透视 */
+  transform: perspective(640px) rotateX(32deg);
+  transform-origin: 50% 50%;
 }
 
 .melds--narrow {
@@ -2204,31 +2459,98 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   color: var(--ink-dim);
 }
 
-.river {
+/* 对手手牌：3D 立牌。对家一排背面向着自己，上下家侧向立成一列 */
+.hand-backs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  max-width: 320px;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: center;
-  min-height: 18px;
-}
-
-.river--narrow {
-  max-width: 140px;
-  justify-content: flex-start;
-}
-
-.hand-reveal {
-  display: flex;
-  flex-wrap: wrap;
   gap: 2px;
-  justify-content: center;
-  max-width: 360px;
+  max-width: 100%;
 }
 
-.hand-reveal--narrow {
-  max-width: 140px;
-  justify-content: flex-start;
+/* 对家：一整排立牌立在牌架上，后仰并露出顶部厚度 */
+.hand-backs--top {
+  position: relative;
+  gap: 1px;
+  padding: 4px 8px 10px;
+  border-radius: 8px;
+  perspective: 620px;
+  perspective-origin: 50% 160%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(42, 72, 58, 0.22));
+  box-shadow:
+    inset 0 -2px 0 rgba(28, 52, 42, 0.24),
+    0 8px 14px rgba(35, 58, 46, 0.22);
+}
+
+/* 牌架横梁：让手牌明确“立在架上” */
+.hand-backs--top::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 2px;
+  height: 6px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #86643c, #4f3820);
+  box-shadow: 0 4px 7px rgba(20, 35, 28, 0.38);
+}
+
+.hand-backs--top :deep(.tile-back) {
+  transform: rotateX(36deg);
+  transform-origin: 50% 100%;
+}
+
+/* 上下家：牌沿桌边竖直站立，从本家视角看到倾斜的牌背与厚度 */
+.hand-backs--side {
+  position: relative;
+  --tile-s: clamp(18px, 4.8vw, 24px);
+  flex-direction: column;
+  gap: 0;
+  padding: 4px 2px;
+  border-radius: 8px;
+  perspective: 520px;
+  perspective-origin: 50% 50%;
+  background: linear-gradient(180deg, rgba(42, 72, 58, 0.04), rgba(42, 72, 58, 0.24));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+/* 竖立的牌架边梁 */
+.hand-backs--side::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 6px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #86643c, #4f3820);
+  box-shadow: 2px 4px 7px rgba(20, 35, 28, 0.34);
+}
+
+.hand-backs--left::before {
+  left: 2px;
+}
+
+.hand-backs--right::before {
+  right: 2px;
+}
+
+.hand-backs--side :deep(.tile-back) {
+  transform-origin: 50% 100%;
+}
+
+/* 上家（左）：牌面朝左，本家看到斜向牌背 + 右侧厚边 */
+.hand-backs--left :deep(.tile-back) {
+  transform: scale(var(--side-scale, 1)) rotateX(26deg) rotateY(54deg);
+}
+
+/* 下家（右）：镜像朝向 */
+.hand-backs--right :deep(.tile-back) {
+  transform: scale(var(--side-scale, 1)) rotateX(26deg) rotateY(-54deg);
+}
+
+.hand-backs--side :deep(.tile-back + .tile-back) {
+  margin-top: calc(var(--tile-s, 26px) * -0.84);
 }
 
 .center {
@@ -2236,9 +2558,62 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
+}
+
+/* 牌桌中央：四家牌河平铺在桌面上，围绕中心信息 */
+.table-center {
+  display: grid;
+  grid-template-areas:
+    '. river-top .'
+    'river-left info river-right'
+    '. river-bottom .';
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  justify-items: center;
+  gap: 6px 8px;
+  width: 100%;
+  max-width: 540px;
+  perspective: 720px;
+  perspective-origin: 50% 45%;
+}
+
+.river-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  /* 弃牌平躺在牌桌上：近大远小、带透视缩短 */
+  transform: rotateX(42deg);
+  transform-origin: 50% 50%;
+}
+
+.river-zone--top {
+  grid-area: river-top;
+  max-width: calc(var(--tile-xs, 18px) * 6 + 10px);
+}
+
+.river-zone--bottom {
+  grid-area: river-bottom;
+  max-width: calc(var(--tile-xs, 18px) * 6 + 10px);
+}
+
+.river-zone--left {
+  grid-area: river-left;
+  max-width: calc(var(--tile-xs, 18px) * 2 + 2px);
+  justify-content: flex-start;
+}
+
+.river-zone--right {
+  grid-area: river-right;
+  max-width: calc(var(--tile-xs, 18px) * 2 + 2px);
+  justify-content: flex-start;
 }
 
 .center-card {
+  grid-area: info;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2569,6 +2944,48 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     padding-bottom: 88px;
   }
 
+  .play3d-wrap {
+    height: clamp(340px, 52vh, 470px);
+    border-radius: 14px;
+  }
+
+  .seat-hud {
+    padding: 3px 6px;
+  }
+
+  .seat-hud .pseat-head {
+    font-size: 10.5px;
+    gap: 4px;
+  }
+
+  .seat-hud .muted {
+    font-size: 10px;
+  }
+
+  .seat-hud--left,
+  .seat-hud--right {
+    max-width: 26%;
+  }
+
+  .center-hud {
+    padding: 5px 7px;
+    gap: 2px;
+    max-width: 46%;
+  }
+
+  .center-hud .wall-label {
+    font-size: 10.5px;
+  }
+
+  .center-hud .wall-label b {
+    font-size: 15px;
+  }
+
+  .center-hud .muted,
+  .center-hud .turn-hint {
+    font-size: 10px;
+  }
+
   /* 高频优先：牌桌与结算在前，教练深度内容在后 */
   .cockpit,
   .cockpit-main,
@@ -2576,7 +2993,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     display: contents;
   }
 
-  .play-grid {
+  .play-grid,
+  .play3d-wrap,
+  .play-controls {
     order: 1;
   }
   .settle {
@@ -2733,39 +3152,73 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       'top top top'
       'left center right'
       'bottom bottom bottom';
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.86fr) minmax(0, 0.82fr);
   }
 
   .pseat {
     padding: 6px 4px;
   }
 
+  /* 对家 13 张牌背一排放下 */
+  .hand-backs--top {
+    --tile-s: clamp(15px, 4.3vw, 22px);
+    gap: 1px;
+  }
+
+  .hand-backs--top {
+    padding: 3px 4px 8px;
+  }
+
+  .hand-backs--side :deep(.tile-back + .tile-back) {
+    margin-top: calc(var(--tile-s, 24px) * -0.88);
+  }
+
+  .table-center {
+    gap: 4px 5px;
+  }
+
+  .river-zone {
+    gap: 1px;
+    transform: rotateX(32deg);
+  }
+
+  .melds {
+    transform: perspective(560px) rotateX(26deg);
+  }
+
+  .river-zone--top,
+  .river-zone--bottom {
+    max-width: calc(var(--tile-xs, 18px) * 6 + 5px);
+  }
+
   .center-card {
-    padding: 9px 8px;
-    gap: 5px;
+    padding: 6px 4px;
+    gap: 4px;
+    border-radius: 12px;
+  }
+
+  .center-card .muted,
+  .turn-hint {
+    font-size: 11px;
+    line-height: 1.35;
   }
 
   .wall-label {
-    font-size: 12px;
+    font-size: 11px;
   }
 
   .wall-label b {
-    font-size: 17px;
+    font-size: 15px;
   }
 
   .chicken-row {
     flex-wrap: wrap;
     justify-content: center;
-    gap: 4px;
+    gap: 3px;
   }
 
   .hand {
     gap: 4px;
-  }
-
-  .river,
-  .hand-reveal {
-    max-width: 100%;
   }
 
   .act-btn {
