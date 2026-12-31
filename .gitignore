@@ -22,3 +22,6 @@ apps/desktop/src-tauri/gen/android/.idea/
 .DS_Store
 .idea/
 .vscode/
+
+# 3D 牌桌调试探针：本地单开一页跑 MahjongTableScene，不入库
+apps/desktop/.probe/
