@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import PlayTable3D from '../PlayTable3D.vue'
 import TileFace from '../TileFace.vue'
-import type { PlayPlayerView, PlayStateView } from '../../api'
+import PlayActionBar from './PlayActionBar.vue'
+import type { ActionOption, ActionPayload, PlayPlayerView, PlayStateView } from '../../api'
 import { latestDiscard, seatName } from './playHelpers'
 
 const props = defineProps<{
@@ -18,12 +19,19 @@ const props = defineProps<{
   left: PlayPlayerView
   settlement: boolean
   humanTurn: boolean
+  tingOptions: ActionOption[]
+  tingMode: boolean
+  specialActions: ActionOption[]
+  discardOptions: ActionOption[]
+  selectedOptions: ActionOption[]
 }>()
 
 const emit = defineEmits<{
   (e: 'pick', index: number): void
   (e: 'deselect'): void
   (e: 'fallback'): void
+  (e: 'runAction', action: ActionPayload): void
+  (e: 'update:tingMode', value: boolean): void
 }>()
 
 /** 各家牌河最后一张 + 本家刚摸进的那张：HUD 上直接给牌面，不用在牌堆里找 */
@@ -139,6 +147,19 @@ const drawn = computed(() => props.state.drawnTile)
         </span>
       </div>
     </div>
+
+    <!-- 决策条：浮在本家手牌正上方，碰 / 杠 / 胡 / 过 与打出确认都在牌眼前点 -->
+    <PlayActionBar
+      :human-turn="humanTurn"
+      :loading="loading"
+      :ting-options="tingOptions"
+      :ting-mode="tingMode"
+      :special-actions="specialActions"
+      :discard-options="discardOptions"
+      :selected-options="selectedOptions"
+      @run-action="emit('runAction', $event)"
+      @update:ting-mode="emit('update:tingMode', $event)"
+    />
 
     <!-- 桌心 HUD：牌墙 / 翻牌鸡 / 轮次提示 -->
     <div class="center-hud">

@@ -11,7 +11,7 @@ use mahjong_core::replay::{self, ReplayRecord, ReplayStats};
 use mahjong_core::rules::{default_ruleset, ChickenConfig, FanConfig, GangConfig, RuleConfig};
 use mahjong_core::settle::{Outcome, Settlement};
 use mahjong_core::state::{
-    apply, legal_actions, start_hand, Action, ClaimKind, Phase, Seat, TableState,
+    apply, legal_actions, start_hand, Action, ClaimKind, GameEvent, Phase, Seat, TableState,
 };
 use mahjong_core::tile::{Tile, KIND_COUNT};
 use serde::Serialize;
@@ -36,6 +36,16 @@ pub struct MeldView {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscardView {
+    pub tile: TileView,
+    pub tsumogiri: bool,
+}
+
+/// 最近几手弃牌的时间线一项：谁在什么时候打了什么（含摸切），按时间先后排列。
+/// 牌河里的牌被碰 / 杠取走后仍然留在这条记录里。
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentDiscardView {
+    pub seat: u8,
     pub tile: TileView,
     pub tsumogiri: bool,
 }
@@ -132,6 +142,8 @@ pub struct PlayStateView {
     pub players: Vec<PlayPlayerView>,
     /// 本家刚摸进的那张牌（只在轮到本家出牌时有值，用于把摸牌与理好的手牌分开放）
     pub drawn_tile: Option<TileView>,
+    /// 最近 6 手弃牌（含被碰杠取走的），按时间先后排列，最后一项就是“刚打的那张”
+    pub recent_discards: Vec<RecentDiscardView>,
     pub chickens: ChickenStateView,
     pub human_actions: Vec<ActionOptionView>,
     pub is_human_turn: bool,
@@ -611,6 +623,26 @@ fn play_view_with_reveal(state: &TableState, reveal_all: bool) -> PlayStateView 
         Phase::Discard if state.current == Seat(0) => state.drawn_tile.map(tile_view),
         _ => None,
     };
+    // 最近几手：从事件流尾部倒着取，被碰杠取走的牌依然在案可查
+    let mut recent_discards: Vec<RecentDiscardView> = Vec::new();
+    for ev in state.events.iter().rev() {
+        if let GameEvent::Discarded {
+            seat,
+            tile,
+            tsumogiri,
+        } = ev
+        {
+            recent_discards.push(RecentDiscardView {
+                seat: seat.0,
+                tile: tile_view(*tile),
+                tsumogiri: *tsumogiri,
+            });
+            if recent_discards.len() >= 6 {
+                break;
+            }
+        }
+    }
+    recent_discards.reverse();
 
     PlayStateView {
         seed: state.seed,
@@ -624,6 +656,7 @@ fn play_view_with_reveal(state: &TableState, reveal_all: bool) -> PlayStateView 
         discards_total: state.discards_total,
         players,
         drawn_tile,
+        recent_discards,
         chickens: ChickenStateView {
             indicator: state.chickens.indicator.map(tile_view),
             chicken_tile: state.chickens.chicken_tile.map(tile_view),

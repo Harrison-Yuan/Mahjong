@@ -150,6 +150,8 @@ export class MahjongTableScene {
   /** 增量更新：座位组与手牌对象常驻，只同步手牌张数 / 副露 / 牌河差异 */
   updateState(state: PlayStateView) {
     if (this.disposed) return
+    // 胡牌 / 荒庄都要推倒亮牌：结算视图已带上四家牌面
+    const settled = state.phase === 'settled'
     const bySeat = new Map<number, PlayPlayerView>()
     for (const p of state.players) bySeat.set(p.seat, p)
     for (let seat = 0; seat < 4; seat++) {
@@ -160,8 +162,12 @@ export class MahjongTableScene {
       const drawn = isSelf ? state.drawnTile : null
       const kinds: Array<number | null> = isSelf
         ? handWithDrawnLast(p.hand, drawn).map((t) => t.index)
-        : Array.from({ length: p.handCount }, () => null)
-      this.rows.get(seat)!.sync(kinds, isSelf && drawn !== null)
+        : settled
+          ? p.hand.map((t) => t.index)
+          : Array.from({ length: p.handCount }, () => null)
+      const row = this.rows.get(seat)!
+      row.setReveal(settled)
+      row.sync(kinds, isSelf && drawn !== null)
       this.piles.get(seat)!.sync(p)
     }
     this.applyHighlights()
@@ -185,6 +191,8 @@ export class MahjongTableScene {
         assets.glowRecMat,
         assets.glowSelMat,
         assets.glowNewMat,
+        // 对家推倒的牌摊向桌心，再水平转 180° 才在我们这边读得正
+        seat === 2 ? Math.PI : 0,
       ),
     )
     this.piles.set(seat, new SeatPiles(seatGroup, assets))

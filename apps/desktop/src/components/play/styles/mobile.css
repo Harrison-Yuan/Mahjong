@@ -1,7 +1,6 @@
 @media (max-width: 720px) {
   .play {
     gap: 10px;
-    padding-bottom: 88px;
   }
 
   .play3d-wrap {
@@ -22,9 +21,24 @@
     font-size: 10px;
   }
 
+  /* 三家提示栏并排收到顶部，让开左右两排立牌；窄屏靠换行消化标签 */
+  .seat-hud--top {
+    top: 8px;
+    max-width: 36%;
+  }
+
   .seat-hud--left,
   .seat-hud--right {
-    max-width: 30%;
+    top: 8px;
+    max-width: 29%;
+  }
+
+  .seat-hud--left {
+    left: 8px;
+  }
+
+  .seat-hud--right {
+    right: 8px;
   }
 
   /* 手机上“最新一手”标签收紧，牌面仍要一眼可辨 */
@@ -95,22 +109,47 @@
     display: none;
   }
 
-  /* 出牌 / 碰杠胡 / 过 —— 固定在拇指区，每手必点不用再找 */
-  .actions {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: calc(52px + var(--safe-bottom));
-    z-index: 36;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-    padding: 10px 12px;
-    background: rgba(253, 250, 242, 0.97);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border-top: 1px solid var(--card-border);
+  /* 决策字标紧贴手牌：手机上落在手牌与座位标签之间的空桌布带 */
+  .play3d-wrap .hand-actions {
+    left: 8px;
+    right: 8px;
+    bottom: 34px;
+    transform: none;
+    max-width: none;
+    gap: 2px 10px;
+  }
+
+  .play-grid .hand-actions {
+    width: 100%;
+  }
+
+  .hand-actions-row {
+    gap: 2px 12px;
+  }
+
+  /* 没有底板，靠 padding 撑出够按的触控面积 */
+  .hand-actions .act-btn {
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 19px;
+  }
+
+  .hand-actions .act-btn--win {
+    font-size: 24px;
+  }
+
+  .hand-actions .act-btn--ghost {
+    font-size: 16px;
+  }
+
+  /* 手机上牌面本身就小，操作提示让位给动作字 */
+  .hand-actions .hint {
+    display: none;
+  }
+
+  .hand-actions .ting-bar {
+    gap: 4px;
+    font-size: 11px;
   }
 
   .play-head {
@@ -234,7 +273,7 @@
     padding: 3px 4px 8px;
   }
 
-  .hand-backs--side :deep(.tile-back + .tile-back) {
+  .hand-backs--side .tile-back + .tile-back {
     margin-top: calc(var(--tile-s, 24px) * -0.88);
   }
 
@@ -291,13 +330,25 @@
     margin-left: 6px;
   }
 
+  /* 时间线在手机上只留最关键的：座位 + 牌面 + 刚打 */
+  .river-line {
+    padding: 7px 10px;
+    gap: 4px 8px;
+  }
+
+  .river-line-legend,
+  .river-line-arrow {
+    display: none;
+  }
+
+  .river-line-item {
+    padding: 2px 4px 4px;
+    margin-right: 8px;
+  }
+
   .act-btn {
     min-height: 44px;
     padding: 10px 18px;
-  }
-
-  .actions {
-    gap: 8px;
   }
 
   .settle {

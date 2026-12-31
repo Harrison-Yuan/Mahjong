@@ -2,7 +2,9 @@ import * as THREE from 'three'
 import type { TableAssets } from './tableAssets'
 import {
   DRAWN_GAP,
+  FACE_Z,
   HAND_Z,
+  TILE_D,
   TILE_H,
   TILE_SPACING,
   TILE_W,
@@ -20,7 +22,6 @@ export interface HandTileRecord {
   kindIndex: number | null
   group: THREE.Group
   face: THREE.Mesh | null
-  baseY: number
   selectable: boolean
   pickTargets: THREE.Mesh[]
   shadow: THREE.Mesh | null
@@ -28,6 +29,10 @@ export interface HandTileRecord {
   glow: THREE.Mesh | null
   lift: number
   targetLift: number
+  tilt: number
+  targetTilt: number
+  /** 推倒的错峰延迟（秒）：一张接一张倒下，而不是整排同时闪过去 */
+  tiltDelay: number
   x: number
   targetX: number
   scale: number
@@ -37,6 +42,8 @@ export interface HandTileRecord {
 }
 
 const BASE_Y = TILE_H / 2 + 0.02
+/** 推倒时整排向桌心推进的距离：倒下后的牌摊在原来立牌的位置之内，不越出画面 */
+const FLAT_PUSH = 0.34
 
 /**
  * 单个座位的手牌行。
@@ -47,6 +54,11 @@ export class HandRow {
   private records: HandTileRecord[] = []
   private spacing: number
   private separateLast = false
+  /** 结算推倒亮牌：四家手牌全部翻到牌面朝上平躺 */
+  private reveal = false
+  /** 立着 / 推倒两个姿态，用 slerp 插值出倒下的过程 */
+  private readonly qStand = new THREE.Quaternion()
+  private readonly qFlat: THREE.Quaternion
   private highlights: HandHighlight = {
     selectedTile: null,
     clickableTiles: [],
@@ -61,9 +73,33 @@ export class HandRow {
     private glowRecMat: THREE.MeshBasicMaterial,
     private glowSelMat: THREE.MeshBasicMaterial,
     private glowNewMat: THREE.MeshBasicMaterial,
+    /** 推倒后再水平调转 180°：对家的牌摊向桌心时，本家才读得正 */
+    flatYaw = 0,
   ) {
     // 对手立牌紧贴排列，不留明显缝隙
     this.spacing = isSelf ? TILE_SPACING : TILE_W - 0.018
+    const qTip = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0))
+    this.qFlat = flatYaw
+      ? new THREE.Quaternion()
+          .setFromAxisAngle(new THREE.Vector3(0, 1, 0), flatYaw)
+          .multiply(qTip)
+      : qTip
+  }
+
+  /** 推倒 / 立起：结算时把这一排牌翻成牌面朝上，开新局再立回去 */
+  setReveal(on: boolean) {
+    if (this.reveal === on) return
+    this.reveal = on
+    const active = this.records.filter((r) => !r.removing)
+    active.forEach((r, i) => {
+      r.targetTilt = on ? 1 : 0
+      r.tiltDelay = on ? i * 0.05 : 0
+      if (on) {
+        r.targetLift = 0
+        if (r.glow) r.glow.visible = false
+      }
+    })
+    this.relayout()
   }
 
   /** 同步目标手牌：本家传各张牌种，对手传 handCount 个 null。
@@ -72,12 +108,7 @@ export class HandRow {
     this.separateLast = this.isSelf && separateLast
     const active = this.records.filter((r) => !r.removing)
     for (let i = 0; i < Math.min(active.length, kinds.length); i++) {
-      const rec = active[i]
-      const kind = kinds[i]
-      if (kind !== rec.kindIndex) {
-        rec.kindIndex = kind
-        if (rec.face && kind !== null) rec.face.material = this.assets.getFaceMaterial(kind)
-      }
+      this.applyKind(active[i], kinds[i])
     }
     if (active.length > kinds.length) {
       // 多余的牌原地缩小退出，其余牌向内收：视觉上是手牌变短
@@ -97,14 +128,14 @@ export class HandRow {
   }
 
   private spawn(kind: number | null) {
-    const { group, face } = this.assets.makeTile(this.isSelf ? kind : null, true)
+    // 本家随时可见；结算亮牌时新开的对手牌也要直接带牌面
+    const { group, face } = this.assets.makeTile(this.isSelf || this.reveal ? kind : null, true)
     group.position.set(0, BASE_Y, HAND_Z)
     this.seatGroup.add(group)
     const record: HandTileRecord = {
       kindIndex: kind,
       group,
       face,
-      baseY: BASE_Y,
       selectable: false,
       pickTargets: [],
       shadow: null,
@@ -112,6 +143,9 @@ export class HandRow {
       glow: null,
       lift: 0,
       targetLift: 0,
+      tilt: 0,
+      targetTilt: 0,
+      tiltDelay: 0,
       x: 0,
       targetX: 0,
       scale: 1,
@@ -147,21 +181,58 @@ export class HandRow {
       record.shadowMat = shadowMat
       record.glow = glow
     }
+    record.tilt = record.targetTilt = this.reveal ? 1 : 0
+    this.applyPose(record)
     this.records.push(record)
+  }
+
+  /** 换牌面：对手暗手只有牌背，本家随时可见，结算亮牌时才给对手补牌面 */
+  private applyKind(rec: HandTileRecord, kind: number | null) {
+    rec.kindIndex = kind
+    if (!this.isSelf && !this.reveal) {
+      if (rec.face) {
+        rec.group.remove(rec.face)
+        rec.face = null
+      }
+      return
+    }
+    if (kind === null) return
+    const mat = this.assets.getFaceMaterial(kind)
+    if (rec.face) {
+      rec.face.material = mat
+      return
+    }
+    const face = new THREE.Mesh(this.assets.faceGeo, mat)
+    face.position.z = FACE_Z
+    rec.group.add(face)
+    rec.face = face
+  }
+
+  /** 立牌 → 推倒的姿态：绕牌底边向桌心倒下（同时被往前推一档），全程牌身不陷进桌布 */
+  private applyPose(rec: HandTileRecord) {
+    const th = rec.tilt * (Math.PI / 2)
+    rec.group.quaternion.slerpQuaternions(this.qStand, this.qFlat, rec.tilt)
+    rec.group.position.y =
+      0.02 + (TILE_H / 2) * Math.cos(th) + (TILE_D / 2) * Math.sin(th) + rec.lift
+    rec.group.position.z = HAND_Z - FLAT_PUSH * rec.tilt
+    if (rec.shadow) rec.shadow.position.z = rec.group.position.z
+    if (rec.glow) rec.glow.position.z = rec.group.position.z
   }
 
   private relayout() {
     const gap = this.separateLast ? DRAWN_GAP : 0
+    // 推倒后牌是平躺的，间距略放宽，避免相邻牌面互相压边
+    const spacing = this.reveal ? TILE_W + 0.03 : this.spacing
     const active = this.records.filter((r) => !r.removing)
     const count = active.length
     active.forEach((r, i) => {
-      r.targetX = handSlotX(i, count, this.spacing, gap)
+      r.targetX = handSlotX(i, count, spacing, gap)
       this.placeNew(r)
     })
     this.records
       .filter((r) => r.removing)
       .forEach((r, j) => {
-        r.targetX = handSlotX(count + j, count, this.spacing, gap)
+        r.targetX = handSlotX(count + j, count, spacing, gap)
         this.placeNew(r)
       })
   }
@@ -188,6 +259,13 @@ export class HandRow {
     const active = this.records.filter((r) => !r.removing)
     const drawnIdx = this.separateLast ? active.length - 1 : -1
     active.forEach((r, i) => {
+      // 推倒亮牌后不再抬牌 / 打光，牌面自己说明一切
+      if (this.reveal) {
+        r.selectable = false
+        r.targetLift = 0
+        if (r.glow) r.glow.visible = false
+        return
+      }
       r.selectable = this.isSelf && r.kindIndex !== null && clickable.has(r.kindIndex)
       const selected = this.isSelf && this.highlights.selectedTile === r.kindIndex
       const rec = this.isSelf && r.kindIndex !== null && recommended.has(r.kindIndex)
@@ -212,9 +290,11 @@ export class HandRow {
     return out
   }
 
-  /** 每帧更新滑动 / 抬起 / 退出过渡，返回是否有可见变化 */
+  /** 每帧更新滑动 / 抬起 / 推倒 / 退出过渡，返回是否有可见变化 */
   update(dt: number): boolean {
     const k = 1 - Math.exp(-15 * dt)
+    // 倒下比滑动慢一档，能看出是“推倒”而不是瞬间翻面
+    const kt = 1 - Math.exp(-9 * dt)
     let changed = false
     for (const r of this.records) {
       if (Math.abs(r.targetX - r.x) > 0.0008) {
@@ -228,7 +308,6 @@ export class HandRow {
       if (Math.abs(r.targetLift - r.lift) > 0.0004) {
         r.lift += (r.targetLift - r.lift) * k
         if (Math.abs(r.targetLift - r.lift) <= 0.0004) r.lift = r.targetLift
-        r.group.position.y = r.baseY + r.lift
         if (r.shadowMat) {
           const t = Math.min(1, r.lift / 0.15)
           r.shadowMat.opacity = 0.34 * (1 - t * 0.62)
@@ -237,6 +316,16 @@ export class HandRow {
             r.shadow.scale.set(ss, ss, 1)
           }
         }
+        this.applyPose(r)
+        changed = true
+      }
+      if (r.tiltDelay > 0) {
+        r.tiltDelay = Math.max(0, r.tiltDelay - dt)
+        changed = true
+      } else if (Math.abs(r.targetTilt - r.tilt) > 0.002) {
+        r.tilt += (r.targetTilt - r.tilt) * kt
+        if (Math.abs(r.targetTilt - r.tilt) <= 0.002) r.tilt = r.targetTilt
+        this.applyPose(r)
         changed = true
       }
       if (Math.abs(r.targetScale - r.scale) > 0.002) {

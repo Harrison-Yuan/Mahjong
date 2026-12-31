@@ -61,24 +61,25 @@
   font-size: 11px;
 }
 
+/* 实测投影：上家 / 下家的立牌排占画面左右两侧约 16%~79% 的竖带，
+   所以三家的提示栏一律收到顶部（左上角 / 顶中 / 右上角），绝不压牌 */
 .seat-hud--top {
   top: 10px;
   left: 50%;
   transform: translateX(-50%);
+  max-width: 44%;
 }
 
 .seat-hud--left {
   left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  max-width: 32%;
+  top: 10px;
+  max-width: 24%;
 }
 
 .seat-hud--right {
   right: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  max-width: 32%;
+  top: 10px;
+  max-width: 24%;
 }
 
 .seat-hud--right .pseat-head {

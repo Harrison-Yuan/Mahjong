@@ -2,7 +2,10 @@
 import { computed } from 'vue'
 import TileBack from '../TileBack.vue'
 import TileFace from '../TileFace.vue'
+import PlayActionBar from './PlayActionBar.vue'
 import type {
+  ActionOption,
+  ActionPayload,
   CoachAdviceView,
   PlayPlayerView,
   PlayStateView,
@@ -24,15 +27,24 @@ const props = defineProps<{
   loading: boolean
   settlement: boolean
   tableRead: TableReadView | null
+  tingOptions: ActionOption[]
+  tingMode: boolean
+  specialActions: ActionOption[]
+  discardOptions: ActionOption[]
+  selectedOptions: ActionOption[]
 }>()
 
 const emit = defineEmits<{
   (e: 'pick', index: number): void
+  (e: 'runAction', action: ActionPayload): void
+  (e: 'update:tingMode', value: boolean): void
 }>()
 
 /** 本家手牌显示顺序：理好的牌在前，刚摸进的那张挪到最右手边 */
 const selfHand = computed(() => handWithDrawnLast(props.self.hand, props.state.drawnTile))
 const drawnPos = computed(() => (props.state.drawnTile ? selfHand.value.length - 1 : -1))
+/** 胡牌 / 荒庄结算：四家推倒亮牌，对手手牌这时才给出牌面 */
+const settled = computed(() => props.state.phase === 'settled')
 /** 各家牌河最后一张：座位标签里直接给牌面，不用回牌堆里找 */
 const topLast = computed(() => latestDiscard(props.top))
 const drawn = computed(() => props.state.drawnTile)
@@ -87,8 +99,23 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
           <span v-if="topLast.tsumogiri" class="hud-tsumogiri">摸切</span>
         </span>
       </div>
-      <!-- 对家手牌只露背面，一排摆开 -->
-      <div v-if="top.handCount" class="hand-backs hand-backs--top">
+      <!-- 对家手牌只露背面，一排摆开；结算推倒亮牌 -->
+      <div
+        v-if="settled && top.hand.length"
+        class="hand-backs hand-backs--top hand-backs--revealed"
+        title="本局已结算：四家亮牌"
+      >
+        <TileFace
+          v-for="(t, i) in top.hand"
+          :key="`top-f-${i}`"
+          :style="{ '--i': i }"
+          :index="t.index"
+          :suit="t.suit"
+          :rank="t.rank"
+          size="s"
+        />
+      </div>
+      <div v-else-if="top.handCount" class="hand-backs hand-backs--top">
         <TileBack v-for="n in top.handCount" :key="`top-b-${n}`" size="s" />
       </div>
       <div v-if="top.melds.length" class="melds">
@@ -138,9 +165,25 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
           <span v-if="latestDiscard(side.player)!.tsumogiri" class="hud-tsumogiri">摸切</span>
         </span>
       </div>
-      <!-- 上下家手牌：侧面视角，只看到立牌厚度 -->
+      <!-- 上下家手牌：侧面视角只看到立牌厚度；结算推倒亮牌 -->
       <div
-        v-if="side.player.handCount"
+        v-if="settled && side.player.hand.length"
+        class="hand-backs hand-backs--side hand-backs--revealed"
+        :class="`hand-backs--${side.key}`"
+        title="本局已结算：四家亮牌"
+      >
+        <TileFace
+          v-for="(t, i) in side.player.hand"
+          :key="`${side.key}-f-${i}`"
+          :style="{ '--i': i }"
+          :index="t.index"
+          :suit="t.suit"
+          :rank="t.rank"
+          size="s"
+        />
+      </div>
+      <div
+        v-else-if="side.player.handCount"
         class="hand-backs hand-backs--side"
         :class="`hand-backs--${side.key}`"
       >
@@ -266,6 +309,18 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
           <span class="meld-label">{{ m.label }}</span>
         </div>
       </div>
+
+      <PlayActionBar
+        :human-turn="humanTurn"
+        :loading="loading"
+        :ting-options="tingOptions"
+        :ting-mode="tingMode"
+        :special-actions="specialActions"
+        :discard-options="discardOptions"
+        :selected-options="selectedOptions"
+        @run-action="emit('runAction', $event)"
+        @update:ting-mode="emit('update:tingMode', $event)"
+      />
 
       <div class="hand hand--large">
         <button

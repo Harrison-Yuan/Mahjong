@@ -6,6 +6,7 @@ import PlayCoachSide from './play/PlayCoachSide.vue'
 import PlayControls from './play/PlayControls.vue'
 import PlayFallbackBoard from './play/PlayFallbackBoard.vue'
 import PlayHeader from './play/PlayHeader.vue'
+import PlayRiverLine from './play/PlayRiverLine.vue'
 import PlaySettlement from './play/PlaySettlement.vue'
 import {
   getPlayCoach,
@@ -405,9 +406,16 @@ usePlayKeyboard({
             :left="left!"
             :settlement="!!settlement"
             :human-turn="humanTurn"
+            :ting-options="tingOptions"
+            :ting-mode="tingMode"
+            :special-actions="specialActions"
+            :discard-options="discardOptions"
+            :selected-options="selectedOptions"
             @pick="handleTilePick"
             @deselect="clearTileSelection"
             @fallback="use3D = false"
+            @run-action="runAction"
+            @update:ting-mode="tingMode = $event"
           />
 
           <PlayFallbackBoard
@@ -425,8 +433,17 @@ usePlayKeyboard({
             :loading="loading"
             :settlement="!!settlement"
             :table-read="tableRead"
+            :ting-options="tingOptions"
+            :ting-mode="tingMode"
+            :special-actions="specialActions"
+            :discard-options="discardOptions"
+            :selected-options="selectedOptions"
             @pick="handleTilePick"
+            @run-action="runAction"
+            @update:ting-mode="tingMode = $event"
           />
+
+          <PlayRiverLine v-if="state && !settlement" :discards="state.recentDiscards" />
 
           <PlayControls
             v-if="state && !settlement"
@@ -437,15 +454,7 @@ usePlayKeyboard({
             :coach-mini-action="coachMiniAction"
             :coach-mini-metrics="coachMiniMetrics"
             :coach-mini-reason="coachMiniReason"
-            :ting-options="tingOptions"
-            :ting-mode="tingMode"
-            :special-actions="specialActions"
-            :discard-options="discardOptions"
-            :selected-options="selectedOptions"
-            :loading="loading"
-            @run-action="runAction"
             @open-coach="openCoach"
-            @update:ting-mode="tingMode = $event"
           />
 
           <PlaySettlement

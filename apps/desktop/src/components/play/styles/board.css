@@ -192,7 +192,7 @@
   box-shadow: 0 4px 7px rgba(20, 35, 28, 0.38);
 }
 
-.hand-backs--top :deep(.tile-back) {
+.hand-backs--top .tile-back {
   transform: rotateX(36deg);
   transform-origin: 50% 100%;
 }
@@ -231,22 +231,67 @@
   right: 2px;
 }
 
-.hand-backs--side :deep(.tile-back) {
+.hand-backs--side .tile-back {
   transform-origin: 50% 100%;
 }
 
 /* 上家（左）：牌面朝左，本家看到斜向牌背 + 右侧厚边 */
-.hand-backs--left :deep(.tile-back) {
+.hand-backs--left .tile-back {
   transform: scale(var(--side-scale, 1)) rotateX(26deg) rotateY(54deg);
 }
 
 /* 下家（右）：镜像朝向 */
-.hand-backs--right :deep(.tile-back) {
+.hand-backs--right .tile-back {
   transform: scale(var(--side-scale, 1)) rotateX(26deg) rotateY(-54deg);
 }
 
-.hand-backs--side :deep(.tile-back + .tile-back) {
+.hand-backs--side .tile-back + .tile-back {
   margin-top: calc(var(--tile-s, 26px) * -0.84);
+}
+
+/* 结算推倒亮牌：牌从牌架上滑出摊平，一张接一张倒下（胡牌 / 荒庄都亮） */
+.hand-backs--revealed {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 6px 7px;
+  perspective: 560px;
+  perspective-origin: 50% 0%;
+  background: linear-gradient(180deg, rgba(28, 52, 42, 0.12), rgba(28, 52, 42, 0.26));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+    0 6px 14px rgba(35, 58, 46, 0.16);
+}
+
+.hand-backs--revealed::before {
+  display: none;
+}
+
+.hand-backs--revealed .tile {
+  transform-origin: 50% 100%;
+  animation: tile-knock-down 0.42s ease-out both;
+  animation-delay: calc(var(--i, 0) * 0.05s);
+}
+
+@keyframes tile-knock-down {
+  from {
+    transform: rotateX(2deg);
+    opacity: 0.7;
+  }
+  62% {
+    transform: rotateX(64deg);
+    opacity: 1;
+  }
+  to {
+    transform: rotateX(56deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hand-backs--revealed .tile {
+    animation: none;
+    transform: rotateX(56deg);
+  }
 }
 
 .center {
@@ -396,6 +441,100 @@
   outline: 2px solid rgba(90, 165, 210, 0.9);
   outline-offset: 1px;
   box-shadow: 0 0 0 4px rgba(120, 190, 230, 0.2);
+}
+
+/* 最近几手时间线：谁在什么时候打了什么，最右一格就是刚打出的那张 */
+.river-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+}
+
+.river-line-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--gold);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.river-line-steps {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.river-line-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px 5px;
+  margin-right: 10px;
+  border-radius: 10px;
+}
+
+.river-line-item--newest {
+  background: var(--gold-bg);
+  box-shadow: inset 0 0 0 1px rgba(90, 165, 210, 0.55);
+}
+
+.river-line-seat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+
+.river-line-new {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #3f6d94;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(90, 165, 210, 0.18);
+}
+
+.river-line-tile {
+  position: relative;
+  display: inline-flex;
+}
+
+.river-line-tsumo {
+  position: absolute;
+  top: -4px;
+  right: -7px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #c0504f;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.river-line-arrow {
+  position: absolute;
+  right: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+
+.river-line-legend {
+  font-size: 10.5px;
 }
 
 /* 浅色牌桌上的“最新一手”标签配色 */

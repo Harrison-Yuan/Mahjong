@@ -17,6 +17,13 @@ export interface DiscardView {
   tsumogiri: boolean
 }
 
+/** 最近几手弃牌时间线的一项（按时间先后，最后一项是刚打的那张） */
+export interface RecentDiscardView {
+  seat: number
+  tile: TileView
+  tsumogiri: boolean
+}
+
 export interface PlayPlayerView {
   seat: number
   isDealer: boolean
@@ -106,6 +113,8 @@ export interface PlayStateView {
   players: PlayPlayerView[]
   /** 本家刚摸进的那张牌（轮到本家出牌且确实是摸牌时为 TileView，否则 null） */
   drawnTile: TileView | null
+  /** 最近 6 手弃牌（含被碰杠取走的），按时间先后排列 */
+  recentDiscards: RecentDiscardView[]
   chickens: ChickenStateView
   humanActions: ActionOption[]
   isHumanTurn: boolean
