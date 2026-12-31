@@ -207,7 +207,7 @@ function submitWaits() {
       打出这张 <kbd v-if="selectedTile !== null" class="kbd">Enter</kbd>
     </button>
     <span v-if="selectedTile === null && !answered" class="muted">
-      先点击上方手牌选择要打出的牌<span class="kbd-only"
+      直接点上方手牌即可作答<span class="kbd-only"
         >（<kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd> 移动 · <kbd class="kbd">Enter</kbd> 打出）</span
       >
     </span>

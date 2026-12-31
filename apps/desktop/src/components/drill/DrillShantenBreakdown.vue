@@ -28,7 +28,8 @@ defineProps<{ fb: ShantenFeedbackView }>()
   <div class="fold">
     <input id="fold-decomp" class="fold-toggle" type="checkbox" />
     <label class="fold-head" for="fold-decomp">这手牌怎么拆出来的（面子 · 搭子 · 将）</label>
-    <div class="decomp fold-body">
+    <div class="fold-body">
+    <div class="decomp">
       <div class="decomp-row">
         <span class="decomp-label">面子</span>
         <div class="decomp-groups">
@@ -116,6 +117,7 @@ defineProps<{ fb: ShantenFeedbackView }>()
         1；③ 有将牌再减 1。引擎枚举所有拆法，取向听最小的拆解（同分优先面子更多），代入公式 8 −
         2×面子 − 搭子 − 将。
       </p>
+    </div>
     </div>
   </div>
 </template>

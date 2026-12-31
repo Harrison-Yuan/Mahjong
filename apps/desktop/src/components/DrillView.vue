@@ -39,6 +39,8 @@ const waitsSelected = ref<number[]>([])
 const lastAnswer = ref<number | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
+const guideOpen = ref(false)
+const problemEl = ref<HTMLElement | null>(null)
 
 const currentSeed = ref<number | null>(null)
 const reviewing = ref(false)
@@ -80,10 +82,6 @@ const accuracy = computed(() =>
     ? 0
     : Math.round((currentStats.value.correct / currentStats.value.total) * 100),
 )
-const selectedTileLabel = computed(() => {
-  const t = question.value?.tiles.find((x) => x.index === selectedTile.value)
-  return t?.label ?? ''
-})
 const answered = computed(() => feedback.value !== null)
 const reviewProgress = computed(() => reviewTotal.value - reviewQueue.value.length + 1)
 
@@ -105,24 +103,31 @@ async function fetchQuestion(qkind: DrillKindKey, seed?: number) {
   }
 }
 
+/** 新题加载完成后把题目滚回视野顶部，避免还要手动往上滑 */
+function scrollToProblem() {
+  requestAnimationFrame(() => problemEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+}
+
 /** 普通练习入口：退出错题复习，按当前题型随机出新题 */
-async function loadQuestion() {
+async function loadQuestion(scroll = false) {
   reviewing.value = false
   reviewQueue.value = []
   reviewSummary.value = ''
   await fetchQuestion(kind.value)
+  if (scroll) scrollToProblem()
 }
 
 function switchKind(k: DrillKindKey) {
   if (kind.value === k && !reviewing.value) return
   kind.value = k
-  void loadQuestion()
+  void loadQuestion(true)
 }
 
 /** 带 seed 重新出错的同一道题（错题复习保证原题复现） */
-function loadReviewItem(item: WrongItem) {
+async function loadReviewItem(item: WrongItem, scroll = false) {
   kind.value = item.kind
-  void fetchQuestion(item.kind, item.seed)
+  await fetchQuestion(item.kind, item.seed)
+  if (scroll) scrollToProblem()
 }
 
 function startReview() {
@@ -134,7 +139,16 @@ function startReview() {
   reviewQueue.value = due
   reviewTotal.value = due.length
   reviewCorrect.value = 0
-  loadReviewItem(due[0])
+  void loadReviewItem(due[0], true)
+}
+
+/** 复习队列走完：出新题并保留本轮复习总结 */
+async function finishReview(summary: string) {
+  reviewing.value = false
+  reviewQueue.value = []
+  await fetchQuestion(kind.value)
+  reviewSummary.value = summary
+  scrollToProblem()
 }
 
 /** 作答后「下一题」：复习模式推进队列，普通模式出新题 */
@@ -142,15 +156,15 @@ function nextQuestion() {
   if (reviewing.value && reviewQueue.value.length) {
     reviewQueue.value = reviewQueue.value.slice(1)
     if (reviewQueue.value.length) {
-      loadReviewItem(reviewQueue.value[0])
+      void loadReviewItem(reviewQueue.value[0], true)
     } else {
-      reviewing.value = false
-      reviewSummary.value = `本轮错题复习结束：答对 ${reviewCorrect.value} / ${reviewTotal.value} 题，未通过的题已重新排期。`
-      void fetchQuestion(kind.value)
+      void finishReview(
+        `本轮错题复习结束：答对 ${reviewCorrect.value} / ${reviewTotal.value} 题，未通过的题已重新排期。`,
+      )
     }
     return
   }
-  void loadQuestion()
+  void loadQuestion(true)
 }
 
 /** 换一题 / 跳过：复习模式跳过当前题（保留原排期），普通模式直接出新题 */
@@ -158,15 +172,13 @@ function skipQuestion() {
   if (reviewing.value) {
     reviewQueue.value = reviewQueue.value.slice(1)
     if (reviewQueue.value.length) {
-      loadReviewItem(reviewQueue.value[0])
+      void loadReviewItem(reviewQueue.value[0], true)
     } else {
-      reviewing.value = false
-      reviewSummary.value = `本轮错题复习结束：答对 ${reviewCorrect.value} / ${reviewTotal.value} 题。`
-      void fetchQuestion(kind.value)
+      void finishReview(`本轮错题复习结束：答对 ${reviewCorrect.value} / ${reviewTotal.value} 题。`)
     }
     return
   }
-  void loadQuestion()
+  void loadQuestion(true)
 }
 
 function isFeedbackCorrect(fb: DrillFeedbackView): boolean {
@@ -200,9 +212,11 @@ async function submitAnswer(answer: number) {
   }
 }
 
-function selectTile(index: number) {
+/** 选弃牌：点一张就作答，不再要求二次确认 */
+function pickDiscard(index: number) {
   if (answered.value || loading.value) return
-  selectedTile.value = selectedTile.value === index ? null : index
+  selectedTile.value = index
+  void submitAnswer(index)
 }
 
 function moveSelection(delta: number) {
@@ -341,6 +355,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
     <!-- 当前训练的目的与意义 -->
     <DrillPurposeCard
+      class="drill-purpose"
       :meta="currentMeta"
       :index="currentIndex"
       :total="DRILL_META.length"
@@ -355,6 +370,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
     <!-- 错题复习（间隔重复 1 / 3 / 7 天） -->
     <DrillReviewCard
+      class="drill-review"
       :reviewing="reviewing"
       :wrong-total="wrongTotal"
       :due-count="dueCount"
@@ -371,7 +387,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     <p v-if="error" class="error">出错了：{{ error }}</p>
 
     <div class="drill-layout">
-      <section class="problem-card">
+      <section ref="problemEl" class="problem-card">
         <div class="problem-head">
           <div class="problem-meta">
             <span class="pill">已练 <b>{{ currentStats.total }}</b> 题</span>
@@ -379,9 +395,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             <span class="pill pill--gold">连对 <b>{{ currentStats.streak }}</b></span>
             <span class="pill">最佳连对 <b>{{ currentStats.bestStreak }}</b></span>
           </div>
-          <button type="button" class="btn-ghost" :disabled="loading" title="快捷键 N" @click="skipQuestion">
-            {{ reviewing ? '跳过' : question ? '换一题' : '加载中…' }} <kbd class="kbd">N</kbd>
-          </button>
+          <div class="problem-actions">
+            <button type="button" class="btn-ghost guide-btn" @click="guideOpen = true">
+              方法指导
+            </button>
+            <button type="button" class="btn-ghost" :disabled="loading" title="快捷键 N" @click="skipQuestion">
+              {{ reviewing ? '跳过' : question ? '换一题' : '加载中…' }} <kbd class="kbd">N</kbd>
+            </button>
+          </div>
         </div>
 
         <template v-if="question">
@@ -430,7 +451,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 'tile-btn--disabled': kind !== 'discard' || answered,
               }"
               :disabled="kind !== 'discard' || answered || loading"
-              @click="selectTile(t.index)"
+              @click="pickDiscard(t.index)"
             >
               <TileFace :index="t.index" :suit="t.suit" :rank="t.rank" size="l" />
             </button>
@@ -459,7 +480,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         </template>
       </section>
 
-      <DrillSideNotes :kind="kind" />
+      <DrillSideNotes class="drill-guide" :kind="kind" />
     </div>
 
     <!-- 手机底部操作坞：答题确认 / 下一题永远在拇指区 -->
@@ -489,17 +510,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <span v-else class="dock-hint">点选所有能和牌的牌（可多选）</span>
       </template>
       <template v-else>
-        <button
-          v-if="selectedTile !== null"
-          type="button"
-          class="act-btn dock-btn"
-          :disabled="loading"
-          @click="submitDiscard"
-        >
-          打出 {{ selectedTileLabel }}
-        </button>
-        <span v-else class="dock-hint">点击上方手牌，选择要打出的一张</span>
+        <span class="dock-hint">
+          {{ loading ? '提交中…' : '点击上方手牌即可作答（点一次直接出牌）' }}
+        </span>
       </template>
+    </div>
+
+    <!-- 方法指导就近呼出：手机 / 平板不用往下翻侧栏 -->
+    <div v-if="guideOpen" class="guide-modal" @click.self="guideOpen = false">
+      <div class="guide-sheet" role="dialog" aria-label="方法指导">
+        <header class="guide-head">
+          <b>{{ currentMeta.tab }} · 方法指导</b>
+          <button type="button" class="btn-ghost" @click="guideOpen = false">收起</button>
+        </header>
+        <DrillSideNotes :kind="kind" expanded />
+      </div>
     </div>
   </div>
 </template>
@@ -603,6 +628,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   display: flex;
   flex-direction: column;
   gap: 12px;
+  scroll-margin-top: 10px;
 }
 
 .problem-head {
@@ -611,6 +637,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.problem-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.guide-btn {
+  display: none;
+}
+
+.guide-modal {
+  display: none;
 }
 
 .problem-meta {
@@ -664,6 +704,45 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   .drill-layout {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* 平板 / 手机：方法指导改为就近呼出，不再占题目下方长文 */
+  .drill-guide {
+    display: none;
+  }
+  .guide-btn {
+    display: inline-flex;
+    align-items: center;
+  }
+  .guide-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    background: rgba(38, 32, 20, 0.42);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
+  .guide-sheet {
+    width: 100%;
+    max-width: 620px;
+    max-height: 82vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px 12px calc(20px + var(--safe-bottom));
+    border-radius: 18px 18px 0 0;
+    background: var(--bg-1);
+    border-top: 1px solid var(--gold-border);
+    box-shadow: 0 -12px 34px rgba(60, 45, 15, 0.28);
+  }
+  .guide-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+    font-size: 14px;
+  }
 }
 
 @media (min-width: 1001px) {
@@ -678,6 +757,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   .drill {
     gap: 10px;
     padding-bottom: 92px;
+  }
+  /* 先做题：题目置顶，训练说明 / 错题复习放后面 */
+  .drill-head {
+    order: 0;
+  }
+  .drill-layout {
+    order: 1;
+  }
+  .drill-purpose {
+    order: 2;
+  }
+  .drill-review {
+    order: 3;
   }
   .drill-head {
     align-items: stretch;

@@ -666,5 +666,17 @@ onBeforeUnmount(() => {
   .stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  /* 手机上先看回放棋盘，历史牌谱列表放到后面 */
+  .replay-grid {
+    display: flex;
+    flex-direction: column;
+  }
+  .replay-main {
+    order: 1;
+  }
+  .replay-list {
+    order: 2;
+    max-height: 200px;
+  }
 }
 </style>

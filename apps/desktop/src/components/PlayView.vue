@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import AnalyzeView from './AnalyzeView.vue'
 import TileFace from './TileFace.vue'
 import {
   getPlayCoach,
@@ -28,6 +29,11 @@ const coach = ref<CoachAdviceView | null>(null)
 const tableRead = ref<TableReadView | null>(null)
 const coachEnabled = ref(true)
 const lastEval = ref<{ ok: boolean; text: string } | null>(null)
+const coachSheet = ref(false)
+const coachTab = ref<'coach' | 'read' | 'memory'>('coach')
+const tingMode = ref(false)
+/** 对局页子页签：实战对局 / 单局分析（原随机牌局分析） */
+const subView = ref<'play' | 'analyze'>('play')
 
 function dangerClass(score: number): string {
   if (score >= 75) return 'danger--high'
@@ -143,13 +149,48 @@ const selectableTiles = computed(() => {
   return set
 })
 
+/** 当前点击手牌可执行的动作集合：首巡开启“报听”时只允许报听牌 */
+const clickableTiles = computed(() => {
+  if (tingMode.value && tingOptions.value.length) return new Set(tingByTile.value.keys())
+  return selectableTiles.value
+})
+
 function seatName(seat: number): string {
   return SEAT_NAMES[seat] ?? `座位${seat}`
 }
 
-function toggleTile(index: number) {
-  if (!selectableTiles.value.has(index)) return
-  selectedTile.value = selectedTile.value === index ? null : index
+/** 点一张牌就立刻执行（出牌 / 报听），不再要求再点一次确认 */
+function playTile(index: number) {
+  if (loading.value || !humanTurn.value) return
+  if (tingMode.value && tingOptions.value.length) {
+    const t = tingByTile.value.get(index)
+    if (t) {
+      selectedTile.value = index
+      void runAction(t.action)
+    }
+    return
+  }
+  const d = discardByTile.value.get(index)
+  if (d) {
+    selectedTile.value = index
+    void runAction(d.action)
+    return
+  }
+  const t = tingByTile.value.get(index)
+  if (t) {
+    selectedTile.value = index
+    void runAction(t.action)
+  }
+}
+
+function toggleCoach() {
+  coachEnabled.value = !coachEnabled.value
+  if (!coachEnabled.value) coachSheet.value = false
+}
+
+function openCoach(tab: 'coach' | 'read' | 'memory' = 'coach') {
+  coachTab.value = tab
+  coachSheet.value = true
 }
 
 async function refreshCoach() {
@@ -267,6 +308,8 @@ async function runAction(action: ActionPayload) {
     state.value = await playAction(action)
     if (adviceBefore) evaluateMove(adviceBefore, action)
     selectedTile.value = null
+    tingMode.value = false
+    coachSheet.value = false
     await refreshCoach()
     await maybeSaveReplay()
   } catch (e) {
@@ -310,6 +353,25 @@ onMounted(async () => {
 const settlement = computed(() => state.value?.settlement ?? null)
 const humanTurn = computed(() => !!state.value?.isHumanTurn && !settlement.value)
 
+const coachMiniAction = computed(() => {
+  const c = coach.value
+  if (!c) return ''
+  if (c.action === 'discard') {
+    const labels = c.recommendedTiles.map((t) => t.label).join(' / ')
+    return `建议打 ${labels || '推荐牌'}`
+  }
+  return `建议${actionLabel(c.action)}`
+})
+
+const coachMiniMetrics = computed(() => {
+  const c = coach.value
+  if (!c || c.action !== 'discard') return ''
+  const sh = c.shantenAfter <= 0 ? '听牌' : `${c.shantenAfter} 向听`
+  return `打后 ${sh} · 有效牌 ${c.ukeireTotal} 张 · 和牌概率 ${c.winChancePct}%`
+})
+
+const coachMiniReason = computed(() => coach.value?.reasons[0] ?? '')
+
 function actionButtonClass(type: string): string {
   if (type === 'win') return 'act-btn act-btn--win'
   if (type === 'pass') return 'act-btn act-btn--ghost'
@@ -325,7 +387,7 @@ function selectableOrder(): number[] {
   const seen = new Set<number>()
   const out: number[] = []
   for (const t of self.value?.hand ?? []) {
-    if (selectableTiles.value.has(t.index) && !seen.has(t.index)) {
+    if (clickableTiles.value.has(t.index) && !seen.has(t.index)) {
       seen.add(t.index)
       out.push(t.index)
     }
@@ -352,6 +414,10 @@ function topSpecial(): ActionOption | null {
 
 function confirmSelected() {
   if (loading.value || !humanTurn.value) return
+  if (selectedTile.value !== null && clickableTiles.value.has(selectedTile.value)) {
+    playTile(selectedTile.value)
+    return
+  }
   const sel = selectedOptions.value
   if (sel.length) {
     void runAction(sel[0].action)
@@ -393,6 +459,7 @@ function adoptCoach() {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  if (subView.value !== 'play') return
   if (e.metaKey || e.ctrlKey || e.altKey) return
   const t = e.target as HTMLElement | null
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
@@ -403,7 +470,7 @@ function onKeydown(e: KeyboardEvent) {
     return
   }
   if (e.key === 'c' || e.key === 'C') {
-    coachEnabled.value = !coachEnabled.value
+    toggleCoach()
     return
   }
   if (settlement.value) {
@@ -437,6 +504,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 <template>
   <div class="play">
+    <nav class="play-subnav" aria-label="对局演练功能">
+      <button
+        type="button"
+        class="subnav-btn"
+        :class="{ 'subnav-btn--active': subView === 'play' }"
+        @click="subView = 'play'"
+      >
+        实战对局
+      </button>
+      <button
+        type="button"
+        class="subnav-btn"
+        :class="{ 'subnav-btn--active': subView === 'analyze' }"
+        @click="subView = 'analyze'"
+      >
+        单局分析 · 随机发牌
+      </button>
+    </nav>
+
+    <template v-if="subView === 'play'">
     <header class="play-head">
       <div class="meta-row" v-if="state">
         <span class="chip chip--seed">种子 <b>{{ state.seed }}</b></span>
@@ -455,7 +542,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           class="btn-ghost"
           :class="{ 'btn-ghost--on': coachEnabled }"
           title="快捷键 C"
-          @click="coachEnabled = !coachEnabled"
+          @click="toggleCoach"
         >
           教练提示：{{ coachEnabled ? '开' : '关' }}
         </button>
@@ -467,13 +554,43 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
     <p v-if="error" class="error">出错了：{{ error }}</p>
 
-    <p v-if="lastEval" class="last-eval" :class="lastEval.ok ? 'last-eval--ok' : 'last-eval--bad'">
-      {{ lastEval.text }}
-    </p>
-
     <div class="cockpit" :class="{ 'cockpit--solo': !coachEnabled }">
-      <aside v-if="coachEnabled" class="cockpit-side">
-    <section v-if="coachEnabled && coach" class="coach">
+      <div v-if="coachEnabled && coachSheet" class="sheet-backdrop" @click="coachSheet = false"></div>
+      <aside v-if="coachEnabled" class="cockpit-side" :class="{ 'cockpit-side--open': coachSheet }">
+      <div class="sheet-head">
+        <div class="sheet-tabs">
+          <button
+            type="button"
+            class="sheet-tab"
+            :class="{ 'sheet-tab--active': coachTab === 'coach' }"
+            @click="coachTab = 'coach'"
+          >
+            教练建议
+          </button>
+          <button
+            type="button"
+            class="sheet-tab"
+            :class="{ 'sheet-tab--active': coachTab === 'read' }"
+            @click="coachTab = 'read'"
+          >
+            读牌
+          </button>
+          <button
+            type="button"
+            class="sheet-tab"
+            :class="{ 'sheet-tab--active': coachTab === 'memory' }"
+            @click="coachTab = 'memory'"
+          >
+            关键记忆
+          </button>
+        </div>
+        <button type="button" class="sheet-close" @click="coachSheet = false">完成</button>
+      </div>
+    <section
+      v-if="coachEnabled && coach"
+      class="coach pane"
+      :class="{ 'pane--active': coachTab === 'coach' }"
+    >
       <header class="coach-head">
         <div>
           <p class="eyebrow">实时教练 · 为什么这么打</p>
@@ -534,6 +651,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <label class="fold-head" for="fold-coach">为什么这么打 · 逐张进张 / 危险对比</label>
         <div class="fold-body">
       <div v-if="coach.moves.length" class="coach-moves">
+        <p class="coach-moves-hint">点任意一行即可直接打出这张牌</p>
         <table class="coach-table">
           <thead>
             <tr>
@@ -552,9 +670,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               :class="{
                 'coach-row--best': m.isBest,
                 'coach-row--chosen': selectedTile === m.tile.index,
-                'coach-row--clickable': selectableTiles.has(m.tile.index),
+                'coach-row--clickable': clickableTiles.has(m.tile.index),
               }"
-              @click="toggleTile(m.tile.index)"
+              @click="playTile(m.tile.index)"
             >
               <td>
                 <span class="coach-tile">
@@ -673,7 +791,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
     <section
       v-if="coachEnabled && (coach?.memory.length || tableRead?.memory.length)"
-      class="memory fold"
+      class="memory fold pane"
+      :class="{ 'pane--active': coachTab === 'memory' }"
     >
       <input id="fold-memory" class="fold-toggle" type="checkbox" />
       <label class="fold-head" for="fold-memory">本局关键记忆：安全牌 · 雷区 · 报听（{{ memoryItems.length }} 条）</label>
@@ -712,7 +831,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       </div>
     </section>
 
-    <section v-if="coachEnabled && tableRead && tableRead.opponents.length" class="reads fold">
+    <section
+      v-if="coachEnabled && tableRead && tableRead.opponents.length"
+      class="reads fold pane"
+      :class="{ 'pane--active': coachTab === 'read' }"
+    >
       <input id="fold-reads" class="fold-toggle" type="checkbox" />
       <label class="fold-head" for="fold-reads">读牌：谁在听牌 · 该防哪色（巡目进度 {{ tableRead.stage }}%）</label>
       <header class="reads-head">
@@ -914,6 +1037,45 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             <span class="meld-label">{{ m.label }}</span>
           </div>
         </div>
+
+        <!-- 上一手评价：贴在出牌区，不用回头找 -->
+        <p v-if="lastEval" class="last-eval last-eval--inline" :class="lastEval.ok ? 'last-eval--ok' : 'last-eval--bad'">
+          {{ lastEval.text }}
+        </p>
+
+        <!-- 手机教练摘要：建议 + 关键数据 + 一句话理由，抬头就能看到 -->
+        <section v-if="coachEnabled && coach && humanTurn" class="coach-mini">
+          <div class="coach-mini-main">
+            <div class="coach-mini-line">
+              <b class="coach-mini-action">{{ coachMiniAction }}</b>
+              <span v-if="coachMiniMetrics" class="coach-mini-metrics">{{ coachMiniMetrics }}</span>
+            </div>
+            <p v-if="coachMiniReason" class="coach-mini-reason">{{ coachMiniReason }}</p>
+          </div>
+          <button type="button" class="coach-mini-more" @click="openCoach('coach')">详细</button>
+        </section>
+
+        <!-- 首巡可报听：切一次模式，点牌即报听；默认点牌就是普通出牌 -->
+        <div v-if="humanTurn && tingOptions.length" class="ting-bar">
+          <span class="ting-bar-label">首巡可报听</span>
+          <button
+            type="button"
+            class="ting-opt"
+            :class="{ 'ting-opt--on': !tingMode }"
+            @click="tingMode = false"
+          >
+            正常出牌
+          </button>
+          <button
+            type="button"
+            class="ting-opt"
+            :class="{ 'ting-opt--on': tingMode }"
+            @click="tingMode = true"
+          >
+            报听并打出
+          </button>
+        </div>
+
         <div class="hand hand--large">
           <button
             v-for="(t, i) in self.hand"
@@ -925,10 +1087,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               'tile-btn--coach':
                 coachEnabled &&
                 !!coach?.recommendedTiles.some((rt) => rt.index === t.index),
-              'tile-btn--disabled': humanTurn && !selectableTiles.has(t.index),
+              'tile-btn--disabled': humanTurn && !clickableTiles.has(t.index),
             }"
-            :disabled="loading || !humanTurn || !selectableTiles.has(t.index)"
-            @click="toggleTile(t.index)"
+            :disabled="loading || !humanTurn || !clickableTiles.has(t.index)"
+            @click="playTile(t.index)"
           >
             <TileFace :index="t.index" :suit="t.suit" :rank="t.rank" size="l" />
             <span
@@ -995,7 +1157,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             v-if="discardOptions.length > 1 && !selectedOptions.length"
             class="hint muted"
           >
-            点击手牌选择要打出的牌<span class="kbd-strip">（<kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd> 移动 · <kbd class="kbd">Enter</kbd> 打出 · <kbd class="kbd">H</kbd> 交给教练）</span>
+            点手牌直接出牌（点一次就打出）<span class="kbd-strip">（<kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd> 移动 · <kbd class="kbd">Enter</kbd> 打出 · <kbd class="kbd">H</kbd> 交给教练）</span>
           </span>
         </div>
       </section>
@@ -1074,6 +1236,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     </section>
       </div>
     </div>
+    </template>
+
+    <AnalyzeView v-else />
   </div>
 </template>
 
@@ -1082,6 +1247,35 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.play-subnav {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--card-soft);
+  border: 1px solid var(--card-border);
+  gap: 3px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.subnav-btn {
+  padding: 8px 14px;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-dim);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.subnav-btn--active {
+  background: linear-gradient(180deg, #f0d28c, #c99b47);
+  color: #2c1d04;
 }
 
 /* 桌面驾驶舱：左边牌桌常驻，右边教练 / 记忆 / 读牌独立滚动并吸顶 */
@@ -1189,6 +1383,95 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+/* 手机端就近提示组件：桌面端由右侧教练栏 / 直接点牌承担 */
+.sheet-head,
+.sheet-backdrop,
+.coach-mini {
+  display: none;
+}
+
+.sheet-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--card-soft);
+  border: 1px solid var(--card-border);
+}
+
+.sheet-tab {
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-dim);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sheet-tab--active {
+  background: linear-gradient(180deg, #f0d28c, #c99b47);
+  color: #2c1d04;
+}
+
+.sheet-close {
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ting-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.ting-bar-label {
+  font-size: 11.5px;
+  color: var(--ink-dim);
+}
+
+.ting-opt {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: var(--ink-dim);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ting-opt--on {
+  border-color: var(--gold);
+  background: var(--gold-bg);
+  color: var(--gold);
+}
+
+.last-eval--inline {
+  width: 100%;
+  max-width: 640px;
+  text-align: left;
+}
+
+.coach-moves-hint {
+  margin: 0;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  color: var(--ink-dim);
+  border-bottom: 1px solid var(--line);
 }
 
 .meta-row {
@@ -2479,6 +2762,156 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
   .sub-title {
     font-size: 12.5px;
+  }
+}
+
+/* 手机端教练就近化：手牌上方摘要条 + 底部面板分页，不再上下翻找 */
+@media (max-width: 720px) {
+  .play-subnav {
+    display: flex;
+    align-self: stretch;
+  }
+
+  .subnav-btn {
+    flex: 1;
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 12.5px;
+  }
+
+  .coach-mini {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--gold-border);
+    background: var(--gold-bg);
+    text-align: left;
+  }
+
+  .coach-mini-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .coach-mini-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+  }
+
+  .coach-mini-action {
+    font-size: 14px;
+    color: var(--gold);
+  }
+
+  .coach-mini-metrics {
+    font-size: 11.5px;
+    color: var(--ink-dim);
+  }
+
+  .coach-mini-reason {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--ink);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .coach-mini-more {
+    flex: none;
+    min-height: 40px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--gold-border);
+    background: var(--card);
+    color: var(--gold);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 48;
+    background: rgba(38, 32, 20, 0.42);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
+
+  .cockpit-side {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    max-height: 82vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 10px 12px calc(64px + var(--safe-bottom));
+    border-radius: 18px 18px 0 0;
+    background: var(--bg-1);
+    border-top: 1px solid var(--gold-border);
+    box-shadow: 0 -12px 34px rgba(60, 45, 15, 0.28);
+    transform: translateY(105%);
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      transform 0.22s ease,
+      visibility 0.22s;
+  }
+
+  .cockpit-side--open {
+    transform: translateY(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    position: sticky;
+    top: -10px;
+    z-index: 2;
+    margin: -10px 0 0;
+    padding: 10px 0 8px;
+    background: var(--bg-1);
+  }
+
+  .cockpit-side .pane {
+    display: none;
+  }
+
+  .cockpit-side .pane.pane--active {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* 面板里的说明直接展开，不再多一次折叠点击 */
+  .cockpit-side .fold-head,
+  .cockpit-side .fold-toggle {
+    display: none;
+  }
+
+  .cockpit-side .fold-body {
+    display: block;
   }
 }
 </style>

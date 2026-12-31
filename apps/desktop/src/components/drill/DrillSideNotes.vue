@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { DrillKindKey } from '../../api'
 
-defineProps<{ kind: DrillKindKey }>()
+withDefaults(defineProps<{ kind: DrillKindKey; expanded?: boolean }>(), { expanded: false })
 </script>
 
 <template>
-  <aside class="side">
+  <aside class="side" :class="{ 'side--expanded': expanded }">
     <section class="side-card fold">
       <h3>新手三步数向听</h3>
       <input id="fold-side-shanten" class="fold-toggle" type="checkbox" />
@@ -184,6 +184,18 @@ defineProps<{ kind: DrillKindKey }>()
   .fold-body .tips,
   .fold-body .steps {
     margin-top: 8px;
+  }
+  /* 在方法指导弹层里：直接展开全文，不再让用户点一次折叠 */
+  .side--expanded .side-card h3 {
+    display: block;
+    margin-bottom: 8px;
+  }
+  .side--expanded .fold-head,
+  .side--expanded .fold-toggle {
+    display: none;
+  }
+  .side--expanded .fold-body {
+    display: block;
   }
 }
 </style>

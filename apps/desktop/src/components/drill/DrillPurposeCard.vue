@@ -31,14 +31,22 @@ defineProps<{
         </template>
       </span>
     </div>
-    <p class="purpose-line"><b>训练目的</b>{{ meta.goal }}</p>
-    <p class="purpose-line"><b>训练意义</b>{{ meta.meaning }}</p>
-    <ul class="purpose-tips">
-      <li v-for="(tip, ti) in meta.tips" :key="ti">{{ tip }}</li>
-    </ul>
-    <p v-if="suggestMeta" class="purpose-line purpose-line--hint">
-      <b>学习建议</b>前面的基础项「{{ CIRCLED[suggestIndex] }} {{ suggestMeta.tab }}」还没掌握，建议先练它再练本项。
-    </p>
+    <div class="fold">
+      <input id="fold-purpose" class="fold-toggle" type="checkbox" />
+      <label class="fold-head" for="fold-purpose">训练目的 · 意义 · 要点（点开看）</label>
+      <div class="fold-body">
+        <div class="purpose-body">
+          <p class="purpose-line"><b>训练目的</b>{{ meta.goal }}</p>
+          <p class="purpose-line"><b>训练意义</b>{{ meta.meaning }}</p>
+          <ul class="purpose-tips">
+            <li v-for="(tip, ti) in meta.tips" :key="ti">{{ tip }}</li>
+          </ul>
+          <p v-if="suggestMeta" class="purpose-line purpose-line--hint">
+            <b>学习建议</b>前面的基础项「{{ CIRCLED[suggestIndex] }} {{ suggestMeta.tab }}」还没掌握，建议先练它再练本项。
+          </p>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -66,6 +74,12 @@ defineProps<{
   gap: 6px;
   font-size: 12px;
   color: var(--ink);
+}
+
+.purpose-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .purpose-line {

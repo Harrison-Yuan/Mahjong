@@ -104,16 +104,28 @@ async function load() {
 }
 
 /* ---------- 桌面端：顺序阅读工作流 ---------- */
-const learnEl = ref<HTMLElement | null>(null)
+const contentEl = ref<HTMLElement | null>(null)
 const chapterIndex = computed(() => CHAPTERS.findIndex((c) => c.key === chapter.value))
 const prevChapter = computed(() => CHAPTERS[chapterIndex.value - 1] ?? null)
 const nextChapter = computed(() => CHAPTERS[chapterIndex.value + 1] ?? null)
+
+/** 切章后把正文滚到眼前，不必从上往下重新找 */
+function scrollToContent() {
+  requestAnimationFrame(() =>
+    contentEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+  )
+}
+
+function openChapter(k: Chapter) {
+  if (chapter.value !== k) chapter.value = k
+  scrollToContent()
+}
 
 function goChapter(delta: number) {
   const i = chapterIndex.value + delta
   if (i < 0 || i >= CHAPTERS.length) return
   chapter.value = CHAPTERS[i].key
-  learnEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  scrollToContent()
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -153,7 +165,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           type="button"
           class="chapter-tab"
           :class="{ 'chapter-tab--active': chapter === c.key }"
-          @click="chapter = c.key"
+          @click="openChapter(c.key)"
         >
           <b>{{ c.title }}</b>
           <span>{{ c.subtitle }}</span>
@@ -227,6 +239,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           </div>
         </div>
       </section>
+
+      <div ref="contentEl" class="chapter-top" aria-hidden="true"></div>
 
       <!-- 第一章 入门术语 -->
       <template v-if="chapter === 'terms'">
@@ -1022,6 +1036,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   color: var(--gold);
 }
 
+.chapter-top {
+  scroll-margin-top: 10px;
+}
+
 /* 章节顺序翻页：读完一章直接跳下一章 */
 .chapter-nav {
   display: grid;
@@ -1119,9 +1137,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 }
 
 @media (max-width: 720px) {
+  /* 上一章 / 下一章固定在拇指区，读完一段不用滑到底 */
   .chapter-nav {
-    padding: 10px;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(52px + var(--safe-bottom));
+    z-index: 36;
+    padding: 8px 10px;
     gap: 8px;
+    border-radius: 14px 14px 0 0;
+    background: rgba(253, 250, 242, 0.97);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 -4px 16px rgba(92, 74, 40, 0.12);
   }
   .nav-btn {
     min-height: 44px;
@@ -1951,6 +1980,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 @media (max-width: 720px) {
   .learn {
     gap: 10px;
+    padding-bottom: 76px;
+  }
+  /* 手机上玩法说明只保留入口，避免把正文顶到几屏之后 */
+  .variant-stance {
+    display: none;
   }
   .intro {
     gap: 8px;
