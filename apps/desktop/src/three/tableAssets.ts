@@ -30,6 +30,7 @@ export class TableAssets {
   readonly backMat: THREE.MeshPhysicalMaterial
   readonly glowRecMat: THREE.MeshBasicMaterial
   readonly glowSelMat: THREE.MeshBasicMaterial
+  readonly glowNewMat: THREE.MeshBasicMaterial
   readonly contactShadowTex: THREE.CanvasTexture
   readonly feltTex: THREE.CanvasTexture
   readonly sharedGeometries: Set<THREE.BufferGeometry>
@@ -93,6 +94,14 @@ export class TableAssets {
       map: glowTex,
       transparent: true,
       opacity: 0.92,
+      depthWrite: false,
+    })
+    // “最新一张”用冷白描边，与金色的推荐 / 选中提示区分开
+    this.glowNewMat = new THREE.MeshBasicMaterial({
+      map: glowTex,
+      color: 0xd8f0ff,
+      transparent: true,
+      opacity: 0.78,
       depthWrite: false,
     })
     this.contactShadowTex = createContactShadowTexture()
@@ -159,6 +168,7 @@ export class TableAssets {
     this.backMat.dispose()
     this.glowRecMat.dispose()
     this.glowSelMat.dispose()
+    this.glowNewMat.dispose()
     for (const m of this.faceMatCache.values()) m.dispose()
     for (const t of this.textures) t.dispose()
     this.faceMatCache.clear()

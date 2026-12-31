@@ -1,0 +1,192 @@
+.learn .tenpai-detail {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+}
+
+.learn .glossary-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.learn .glossary-head::after {
+  content: '展开 / 收起';
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--ink-dim);
+}
+
+.learn .glossary-head b {
+  font-size: 13.5px;
+}
+
+.learn .glossary-body, .learn .tenpai-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.learn .practice-btn {
+  padding: 9px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--gold-border);
+  background: linear-gradient(180deg, #f1d494, #cb9c4a);
+  color: #2c1d04;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.learn .shape-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.learn .shape-group {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+}
+
+.learn .shape-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.learn .shape-group-head b {
+  font-size: 13.5px;
+}
+
+.learn .shape-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.learn .shape-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--card-border);
+}
+
+.learn .shape-tiles {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-top: 2px;
+}
+
+.learn .shape-card .pattern-summary {
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .learn .tenpai-grid, .learn .compare-grid, .learn .variant-grid, .learn .variant-grid--three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .learn .chapter-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .learn {
+    gap: 10px;
+    padding-bottom: 76px;
+  }
+  .learn /* 手机上玩法说明只保留入口，避免把正文顶到几屏之后 */
+  .variant-stance {
+    display: none;
+  }
+  .learn .intro {
+    gap: 8px;
+  }
+  .learn .intro .eyebrow {
+    display: none;
+  }
+  .learn .intro-title {
+    margin: 0 0 2px;
+    font-size: 16px;
+  }
+  .learn .intro-sub {
+    display: none;
+  }
+
+  .learn /* 章节导航：一行横滑，直达目标章 */
+  .chapter-tabs {
+    display: flex;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+  .learn .chapter-tab {
+    flex: 0 0 auto;
+    padding: 9px 12px;
+  }
+  .learn .chapter-tab b {
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .learn .chapter-tab span {
+    display: none;
+  }
+  .learn .term-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .learn .term-card, .learn .pattern-card, .learn .wait-card, .learn .strategy-card {
+    padding: 11px 12px;
+  }
+  .learn .stats-card, .learn .case-card, .learn .variant-card {
+    padding: 12px;
+    border-radius: 14px;
+  }
+  .learn .stats-row {
+    gap: 12px;
+  }
+  .learn .dist-label {
+    width: 96px;
+  }
+  .learn .variant-name {
+    font-size: 16px;
+  }
+  .learn .variant-stance {
+    max-width: 100%;
+  }
+  .learn .shape-card {
+    flex-wrap: wrap;
+  }
+  .learn .shape-card .pattern-summary {
+    flex-basis: 100%;
+  }
+  .learn .table-wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+  .learn .practice-btn {
+    min-height: 44px;
+    padding: 10px 16px;
+  }
+}

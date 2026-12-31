@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import TileBack from '../TileBack.vue'
 import TileFace from '../TileFace.vue'
 import type {
@@ -7,7 +8,7 @@ import type {
   PlayStateView,
   TableReadView,
 } from '../../api'
-import { dangerClass } from './playHelpers'
+import { dangerClass, handWithDrawnLast, latestDiscard, seatName } from './playHelpers'
 
 const props = defineProps<{
   state: PlayStateView
@@ -28,6 +29,13 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'pick', index: number): void
 }>()
+
+/** 本家手牌显示顺序：理好的牌在前，刚摸进的那张挪到最右手边 */
+const selfHand = computed(() => handWithDrawnLast(props.self.hand, props.state.drawnTile))
+const drawnPos = computed(() => (props.state.drawnTile ? selfHand.value.length - 1 : -1))
+/** 各家牌河最后一张：座位标签里直接给牌面，不用回牌堆里找 */
+const topLast = computed(() => latestDiscard(props.top))
+const drawn = computed(() => props.state.drawnTile)
 
 /** 上下家手牌立体感：越靠下（离本家越近）的牌略大，形成近大远小 */
 function sideBackStyle(n: number, total: number): Record<string, string> {
@@ -64,6 +72,20 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
           title="过水：本巡放弃过点胡，到再次摸牌/碰杠前不能再点胡"
         >过水</span>
         <span class="muted">手牌 {{ top.handCount }} 张</span>
+        <span
+          v-if="topLast"
+          class="hud-latest hud-latest--light"
+          :title="topLast.tsumogiri ? '摸切：摸来就打，手牌进度领先' : '手切：拆手里的牌打出'"
+        >
+          <span class="hud-latest-label">打出</span>
+          <TileFace
+            :index="topLast.tile.index"
+            :suit="topLast.tile.suit"
+            :rank="topLast.tile.rank"
+            size="xs"
+          />
+          <span v-if="topLast.tsumogiri" class="hud-tsumogiri">摸切</span>
+        </span>
       </div>
       <!-- 对家手牌只露背面，一排摆开 -->
       <div v-if="top.handCount" class="hand-backs hand-backs--top">
@@ -97,6 +119,24 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
           title="过水：本巡放弃过点胡，到再次摸牌/碰杠前不能再点胡"
         >过水</span>
         <span class="muted">{{ side.player.handCount }} 张</span>
+        <span
+          v-if="latestDiscard(side.player)"
+          class="hud-latest hud-latest--light"
+          :title="
+            latestDiscard(side.player)!.tsumogiri
+              ? '摸切：摸来就打，手牌进度领先'
+              : '手切：拆手里的牌打出'
+          "
+        >
+          <span class="hud-latest-label">打出</span>
+          <TileFace
+            :index="latestDiscard(side.player)!.tile.index"
+            :suit="latestDiscard(side.player)!.tile.suit"
+            :rank="latestDiscard(side.player)!.tile.rank"
+            size="xs"
+          />
+          <span v-if="latestDiscard(side.player)!.tsumogiri" class="hud-tsumogiri">摸切</span>
+        </span>
       </div>
       <!-- 上下家手牌：侧面视角，只看到立牌厚度 -->
       <div
@@ -125,6 +165,7 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
           <TileFace
             v-for="(d, i) in top.discards"
             :key="`top-r-${i}`"
+            :class="{ 'river-latest': i === top.discards.length - 1 }"
             :index="d.tile.index"
             :suit="d.tile.suit"
             :rank="d.tile.rank"
@@ -135,6 +176,7 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
           <TileFace
             v-for="(d, i) in left.discards"
             :key="`left-r-${i}`"
+            :class="{ 'river-latest': i === left.discards.length - 1 }"
             :index="d.tile.index"
             :suit="d.tile.suit"
             :rank="d.tile.rank"
@@ -163,14 +205,21 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
             <span v-else class="muted">幺鸡 1番 · 乌骨鸡 2番</span>
           </div>
           <p v-if="humanTurn" class="turn-hint">
-            {{ state.phase === 'claim' ? '等待你决定是否碰 / 杠 / 胡' : '轮到你出牌' }}
+            {{
+              state.phase === 'claim'
+                ? '等待你决定是否碰 / 杠 / 胡'
+                : drawn
+                  ? `轮到你出牌 · 刚摸 ${drawn.label}`
+                  : '轮到你出牌'
+            }}
           </p>
-          <p v-else-if="!settlement" class="turn-hint muted">对手行动中…</p>
+          <p v-else-if="!settlement" class="turn-hint muted">{{ seatName(state.current) }} 行动中…</p>
         </div>
         <div class="river-zone river-zone--right" aria-label="下家牌河">
           <TileFace
             v-for="(d, i) in right.discards"
             :key="`right-r-${i}`"
+            :class="{ 'river-latest': i === right.discards.length - 1 }"
             :index="d.tile.index"
             :suit="d.tile.suit"
             :rank="d.tile.rank"
@@ -181,6 +230,7 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
           <TileFace
             v-for="(d, i) in self.discards"
             :key="`self-r-${i}`"
+            :class="{ 'river-latest': i === self.discards.length - 1 }"
             :index="d.tile.index"
             :suit="d.tile.suit"
             :rank="d.tile.rank"
@@ -205,6 +255,10 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
           title="过水：本巡放弃过点胡，到再次摸牌/碰杠前不能再点胡"
         >过水（本巡不能点胡）</span>
         <span class="muted">手牌 {{ self.handCount }} 张</span>
+        <span v-if="drawn" class="hud-latest hud-latest--light hud-latest--drawn">
+          <span class="hud-latest-label">刚摸</span>
+          <TileFace :index="drawn.index" :suit="drawn.suit" :rank="drawn.rank" size="xs" />
+        </span>
       </div>
       <div v-if="self.melds.length" class="melds">
         <div v-for="(m, i) in self.melds" :key="i" class="meld">
@@ -215,12 +269,13 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
 
       <div class="hand hand--large">
         <button
-          v-for="(t, i) in self.hand"
+          v-for="(t, i) in selfHand"
           :key="`${t.index}-${i}`"
           type="button"
           class="tile-btn"
           :class="{
             'tile-btn--selected': selectedTile === t.index,
+            'tile-btn--drawn': i === drawnPos,
             'tile-btn--coach':
               coachEnabled &&
               !!coach?.recommendedTiles.some((rt) => rt.index === t.index),
@@ -230,6 +285,7 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
           @click="emit('pick', t.index)"
         >
           <TileFace :index="t.index" :suit="t.suit" :rank="t.rank" size="l" />
+          <span v-if="i === drawnPos" class="drawn-flag">刚摸</span>
           <span
             v-if="coachEnabled && tileDanger(t.index)"
             class="tile-danger"

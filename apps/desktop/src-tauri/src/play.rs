@@ -130,6 +130,8 @@ pub struct PlayStateView {
     pub phase: String,
     pub discards_total: u32,
     pub players: Vec<PlayPlayerView>,
+    /// 本家刚摸进的那张牌（只在轮到本家出牌时有值，用于把摸牌与理好的手牌分开放）
+    pub drawn_tile: Option<TileView>,
     pub chickens: ChickenStateView,
     pub human_actions: Vec<ActionOptionView>,
     pub is_human_turn: bool,
@@ -604,6 +606,11 @@ fn play_view_with_reveal(state: &TableState, reveal_all: bool) -> PlayStateView 
     .to_string();
 
     let is_human_turn = acting == Some(Seat(0)) && !human_actions.is_empty();
+    // 只公开本家刚摸进的那张：碰 / 杠后需出牌但没有摸牌，此时保持 None
+    let drawn_tile = match &state.phase {
+        Phase::Discard if state.current == Seat(0) => state.drawn_tile.map(tile_view),
+        _ => None,
+    };
 
     PlayStateView {
         seed: state.seed,
@@ -616,6 +623,7 @@ fn play_view_with_reveal(state: &TableState, reveal_all: bool) -> PlayStateView 
         phase,
         discards_total: state.discards_total,
         players,
+        drawn_tile,
         chickens: ChickenStateView {
             indicator: state.chickens.indicator.map(tile_view),
             chicken_tile: state.chickens.chicken_tile.map(tile_view),

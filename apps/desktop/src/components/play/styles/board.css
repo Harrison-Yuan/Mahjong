@@ -367,6 +367,56 @@
   transition: transform 0.1s ease;
 }
 
+/* 刚摸进的牌放在最右，与理好的手牌之间多留一道空隙并微微抬起 */
+.tile-btn--drawn {
+  margin-left: 9px;
+  transform: translateY(-3px);
+}
+
+/* 摸牌角标：不用猜哪张是刚摸的 */
+.drawn-flag {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #4d84b4;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* 牌河最后一张：冷白描边，一眼看到刚打出的牌 */
+.river-latest {
+  outline: 2px solid rgba(90, 165, 210, 0.9);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px rgba(120, 190, 230, 0.2);
+}
+
+/* 浅色牌桌上的“最新一手”标签配色 */
+.hud-latest--light {
+  background: var(--gold-bg);
+  border-color: rgba(90, 165, 210, 0.45);
+  box-shadow: none;
+}
+
+.hud-latest--light .hud-latest-label {
+  color: #3f6d94;
+}
+
+.hud-latest--light.hud-latest--drawn {
+  border-color: var(--gold-border);
+}
+
+.hud-latest--light.hud-latest--drawn .hud-latest-label {
+  color: #7a4d12;
+}
+
 .tile-danger {
   position: absolute;
   top: -4px;

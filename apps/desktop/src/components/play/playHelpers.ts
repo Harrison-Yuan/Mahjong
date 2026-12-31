@@ -1,6 +1,28 @@
-import type { CoachOpponentReadView } from '../../api'
+import type { CoachOpponentReadView, DiscardView, PlayPlayerView, TileView } from '../../api'
 
 export const SEAT_NAMES = ['本家', '下家', '对家', '上家']
+
+/** 某家最新打出的牌（牌河最后一张），没有弃牌时为 null */
+export function latestDiscard(player: PlayPlayerView): DiscardView | null {
+  return player.discards.length ? player.discards[player.discards.length - 1] : null
+}
+
+/**
+ * 本家手牌的显示顺序：理好的牌按原顺序在前，刚摸进的那张挪到最右手边。
+ * 摸进的牌与手里同名牌同种，按位置只挪最后一张，不增删牌。
+ */
+export function handWithDrawnLast(
+  hand: TileView[],
+  drawn: TileView | null,
+): TileView[] {
+  if (!drawn) return hand
+  for (let i = hand.length - 1; i >= 0; i--) {
+    if (hand[i].index === drawn.index) {
+      return [...hand.slice(0, i), ...hand.slice(i + 1), hand[i]]
+    }
+  }
+  return hand
+}
 
 export function seatName(seat: number): string {
   return SEAT_NAMES[seat] ?? `座位${seat}`

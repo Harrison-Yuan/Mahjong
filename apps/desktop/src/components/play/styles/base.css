@@ -91,6 +91,54 @@
   transform: translateX(-50%);
 }
 
+/* 最新一手：别家刚打的牌、本家刚摸的牌，直接把牌面摊在座位标签里 */
+.hud-latest {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 3px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(216, 240, 255, 0.46);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  animation: hud-pop 0.22s ease;
+}
+
+.hud-latest-label {
+  font-size: 10.5px;
+  color: rgba(216, 240, 255, 0.92);
+  letter-spacing: 0.04em;
+}
+
+.hud-tsumogiri {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(226, 106, 106, 0.88);
+  color: #fff;
+}
+
+.hud-latest--drawn {
+  border-color: rgba(240, 210, 140, 0.7);
+  background: rgba(240, 210, 140, 0.18);
+}
+
+.hud-latest--drawn .hud-latest-label {
+  color: #f0d28c;
+}
+
+@keyframes hud-pop {
+  from {
+    transform: translateY(3px) scale(0.94);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
 .center-hud {
   position: absolute;
   z-index: 2;

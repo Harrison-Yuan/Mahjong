@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { PlayPlayerView, PlayStateView } from '../api'
+import { handWithDrawnLast } from '../components/play/playHelpers'
 import { TableAssets } from './tableAssets'
 import { HandRow } from './handRow'
 import { SeatPiles } from './seatPiles'
@@ -156,10 +157,11 @@ export class MahjongTableScene {
       if (!p) continue
       this.ensureSeat(seat)
       const isSelf = seat === 0
+      const drawn = isSelf ? state.drawnTile : null
       const kinds: Array<number | null> = isSelf
-        ? p.hand.map((t) => t.index)
+        ? handWithDrawnLast(p.hand, drawn).map((t) => t.index)
         : Array.from({ length: p.handCount }, () => null)
-      this.rows.get(seat)!.sync(kinds)
+      this.rows.get(seat)!.sync(kinds, isSelf && drawn !== null)
       this.piles.get(seat)!.sync(p)
     }
     this.applyHighlights()
@@ -176,7 +178,14 @@ export class MahjongTableScene {
     const assets = this.assets
     this.rows.set(
       seat,
-      new HandRow(seatGroup, assets, seat === 0, assets.glowRecMat, assets.glowSelMat),
+      new HandRow(
+        seatGroup,
+        assets,
+        seat === 0,
+        assets.glowRecMat,
+        assets.glowSelMat,
+        assets.glowNewMat,
+      ),
     )
     this.piles.set(seat, new SeatPiles(seatGroup, assets))
   }

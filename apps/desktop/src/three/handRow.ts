@@ -1,6 +1,13 @@
 import * as THREE from 'three'
 import type { TableAssets } from './tableAssets'
-import { HAND_Z, TILE_H, TILE_W, TILE_SPACING, handSlotX } from './tableLayout'
+import {
+  DRAWN_GAP,
+  HAND_Z,
+  TILE_H,
+  TILE_SPACING,
+  TILE_W,
+  handSlotX,
+} from './tableLayout'
 
 export interface HandHighlight {
   selectedTile: number | null
@@ -39,6 +46,7 @@ const BASE_Y = TILE_H / 2 + 0.02
 export class HandRow {
   private records: HandTileRecord[] = []
   private spacing: number
+  private separateLast = false
   private highlights: HandHighlight = {
     selectedTile: null,
     clickableTiles: [],
@@ -52,13 +60,16 @@ export class HandRow {
     private isSelf: boolean,
     private glowRecMat: THREE.MeshBasicMaterial,
     private glowSelMat: THREE.MeshBasicMaterial,
+    private glowNewMat: THREE.MeshBasicMaterial,
   ) {
     // 对手立牌紧贴排列，不留明显缝隙
     this.spacing = isSelf ? TILE_SPACING : TILE_W - 0.018
   }
 
-  /** 同步目标手牌：本家传各张牌种，对手传 handCount 个 null */
-  sync(kinds: Array<number | null>) {
+  /** 同步目标手牌：本家传各张牌种，对手传 handCount 个 null。
+   * separateLast 为真时，最右一张（刚摸进的牌）与其余手牌之间留额外间距 */
+  sync(kinds: Array<number | null>, separateLast = false) {
+    this.separateLast = this.isSelf && separateLast
     const active = this.records.filter((r) => !r.removing)
     for (let i = 0; i < Math.min(active.length, kinds.length); i++) {
       const rec = active[i]
@@ -140,16 +151,17 @@ export class HandRow {
   }
 
   private relayout() {
+    const gap = this.separateLast ? DRAWN_GAP : 0
     const active = this.records.filter((r) => !r.removing)
     const count = active.length
     active.forEach((r, i) => {
-      r.targetX = handSlotX(i, count, this.spacing)
+      r.targetX = handSlotX(i, count, this.spacing, gap)
       this.placeNew(r)
     })
     this.records
       .filter((r) => r.removing)
       .forEach((r, j) => {
-        r.targetX = handSlotX(count + j, count, this.spacing)
+        r.targetX = handSlotX(count + j, count, this.spacing, gap)
         this.placeNew(r)
       })
   }
@@ -173,20 +185,22 @@ export class HandRow {
     }
     const clickable = new Set(this.highlights.clickableTiles)
     const recommended = new Set(this.highlights.coachEnabled ? this.highlights.recommendedTiles : [])
-    for (const r of this.records) {
-      if (r.removing) continue
+    const active = this.records.filter((r) => !r.removing)
+    const drawnIdx = this.separateLast ? active.length - 1 : -1
+    active.forEach((r, i) => {
       r.selectable = this.isSelf && r.kindIndex !== null && clickable.has(r.kindIndex)
-      const isSelf = this.isSelf
-      const selected = isSelf && this.highlights.selectedTile === r.kindIndex
-      const rec = isSelf && r.kindIndex !== null && recommended.has(r.kindIndex)
-      r.targetLift = selected ? 0.15 : rec ? 0.04 : 0
+      const selected = this.isSelf && this.highlights.selectedTile === r.kindIndex
+      const rec = this.isSelf && r.kindIndex !== null && recommended.has(r.kindIndex)
+      // 刚摸进的那张：略微抬起 + 冷白光圈，即使没有任何标记也一眼能认出
+      const drawn = i === drawnIdx
+      r.targetLift = selected ? 0.15 : drawn ? 0.075 : rec ? 0.04 : 0
       if (r.glow) {
-        r.glow.visible = selected || rec
-        r.glow.material = selected ? this.glowSelMat : this.glowRecMat
-        const gs = selected ? 1.08 : 0.86
+        r.glow.visible = selected || rec || drawn
+        r.glow.material = selected ? this.glowSelMat : drawn ? this.glowNewMat : this.glowRecMat
+        const gs = selected ? 1.08 : drawn ? 0.96 : 0.86
         r.glow.scale.set(gs, gs, 1)
       }
-    }
+    })
   }
 
   /** 可拾取的本家手牌网格 */

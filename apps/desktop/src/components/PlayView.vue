@@ -24,7 +24,7 @@ import {
 import { loadReplays, saveReplay } from '../composables/useReplayHistory'
 import { usePlayKeyboard } from '../composables/usePlayKeyboard'
 import { groupSettleLines } from '../settlement'
-import { actionLabel } from './play/playHelpers'
+import { actionLabel, handWithDrawnLast } from './play/playHelpers'
 import './play/styles/base.css'
 import './play/styles/coach.css'
 import './play/styles/read.css'
@@ -344,7 +344,7 @@ usePlayKeyboard({
   tingByTile: () => tingByTile.value,
   specialActions: () => specialActions.value,
   coach: () => coach.value,
-  hand: () => self.value?.hand ?? [],
+  hand: () => handWithDrawnLast(self.value?.hand ?? [], state.value?.drawnTile ?? null),
   setSelectedTile: (index) => {
     selectedTile.value = index
   },
