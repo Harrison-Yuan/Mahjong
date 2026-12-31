@@ -5,7 +5,7 @@
 
 const DESIGN_W = 60
 const DESIGN_H = 84
-const CANVAS_W = 512
+const CANVAS_W = 640
 const CANVAS_H = Math.round((CANVAS_W * DESIGN_H) / DESIGN_W)
 
 const INK = '#141d24'
@@ -283,7 +283,7 @@ function drawBird(ctx: CanvasRenderingContext2D) {
   ctx.moveTo(8, 72)
   ctx.bezierCurveTo(20, 68, 38, 70, 52, 65)
   ctx.stroke()
-  // 爪
+  // 爪（每条折线点数不定，按相邻点连线绘制）
   ctx.strokeStyle = BEAK
   ctx.lineWidth = 1.6
   for (const legs of [
@@ -308,9 +308,7 @@ function drawBird(ctx: CanvasRenderingContext2D) {
   ]) {
     ctx.beginPath()
     ctx.moveTo(legs[0][0], legs[0][1])
-    ctx.lineTo(legs[1][0], legs[1][1])
-    ctx.moveTo(legs[1][0], legs[1][1])
-    ctx.lineTo(legs[2][0], legs[2][1])
+    for (let i = 1; i < legs.length; i++) ctx.lineTo(legs[i][0], legs[i][1])
     ctx.stroke()
   }
   // 尾羽

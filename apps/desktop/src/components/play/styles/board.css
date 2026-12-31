@@ -1,0 +1,397 @@
+.tile-btn--coach {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.error {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.play-grid {
+  display: grid;
+  grid-template-areas:
+    'top top top'
+    'left center right'
+    'bottom bottom bottom';
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  gap: 10px 14px;
+  padding: 18px 20px 22px;
+  border-radius: 20px;
+  border: 2px solid var(--felt-border);
+  background: radial-gradient(ellipse at 50% 42%, var(--felt-0) 0%, var(--felt-1) 52%, var(--felt-2) 100%);
+  box-shadow:
+    inset 0 0 40px rgba(70, 96, 78, 0.18),
+    var(--shadow-soft);
+}
+
+.pseat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 8px;
+  border-radius: 14px;
+  min-width: 0;
+}
+
+.pseat--top {
+  grid-area: top;
+  align-items: center;
+}
+
+.pseat--left {
+  grid-area: left;
+}
+
+.pseat--right {
+  grid-area: right;
+}
+
+.pseat--bottom {
+  grid-area: bottom;
+  align-items: center;
+  gap: 10px;
+}
+
+.pseat--current {
+  background: rgba(138, 90, 24, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(138, 90, 24, 0.45);
+}
+
+.pseat--dealer {
+  border: 1px dashed rgba(138, 90, 24, 0.4);
+}
+
+.pseat-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
+.pseat-head--wrap {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.pseat-name {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.dealer-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #f0d08a, #c79a45);
+  color: #3b2a08;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.tag {
+  font-size: 11.5px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-weight: 700;
+}
+
+.tag--gold {
+  background: var(--gold-bg);
+  color: var(--gold);
+}
+
+.tag--green {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.tag--pass {
+  background: rgba(226, 106, 106, 0.14);
+  color: #a32626;
+}
+
+.muted {
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+
+.melds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  /* 碰杠明牌平放在桌边，跟随桌面透视 */
+  transform: perspective(640px) rotateX(32deg);
+  transform-origin: 50% 50%;
+}
+
+.melds--narrow {
+  gap: 3px;
+}
+
+.meld {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border-radius: 8px;
+  background: rgba(255, 252, 244, 0.5);
+}
+
+.meld-label {
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+/* 对手手牌：3D 立牌。对家一排背面向着自己，上下家侧向立成一列 */
+.hand-backs {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  max-width: 100%;
+}
+
+/* 对家：一整排立牌立在牌架上，后仰并露出顶部厚度 */
+.hand-backs--top {
+  position: relative;
+  gap: 1px;
+  padding: 4px 8px 10px;
+  border-radius: 8px;
+  perspective: 620px;
+  perspective-origin: 50% 160%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(42, 72, 58, 0.22));
+  box-shadow:
+    inset 0 -2px 0 rgba(28, 52, 42, 0.24),
+    0 8px 14px rgba(35, 58, 46, 0.22);
+}
+
+/* 牌架横梁：让手牌明确“立在架上” */
+.hand-backs--top::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 2px;
+  height: 6px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #86643c, #4f3820);
+  box-shadow: 0 4px 7px rgba(20, 35, 28, 0.38);
+}
+
+.hand-backs--top :deep(.tile-back) {
+  transform: rotateX(36deg);
+  transform-origin: 50% 100%;
+}
+
+/* 上下家：牌沿桌边竖直站立，从本家视角看到倾斜的牌背与厚度 */
+.hand-backs--side {
+  position: relative;
+  --tile-s: clamp(18px, 4.8vw, 24px);
+  flex-direction: column;
+  gap: 0;
+  padding: 4px 2px;
+  border-radius: 8px;
+  perspective: 520px;
+  perspective-origin: 50% 50%;
+  background: linear-gradient(180deg, rgba(42, 72, 58, 0.04), rgba(42, 72, 58, 0.24));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+/* 竖立的牌架边梁 */
+.hand-backs--side::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 6px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #86643c, #4f3820);
+  box-shadow: 2px 4px 7px rgba(20, 35, 28, 0.34);
+}
+
+.hand-backs--left::before {
+  left: 2px;
+}
+
+.hand-backs--right::before {
+  right: 2px;
+}
+
+.hand-backs--side :deep(.tile-back) {
+  transform-origin: 50% 100%;
+}
+
+/* 上家（左）：牌面朝左，本家看到斜向牌背 + 右侧厚边 */
+.hand-backs--left :deep(.tile-back) {
+  transform: scale(var(--side-scale, 1)) rotateX(26deg) rotateY(54deg);
+}
+
+/* 下家（右）：镜像朝向 */
+.hand-backs--right :deep(.tile-back) {
+  transform: scale(var(--side-scale, 1)) rotateX(26deg) rotateY(-54deg);
+}
+
+.hand-backs--side :deep(.tile-back + .tile-back) {
+  margin-top: calc(var(--tile-s, 26px) * -0.84);
+}
+
+.center {
+  grid-area: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+/* 牌桌中央：四家牌河平铺在桌面上，围绕中心信息 */
+.table-center {
+  display: grid;
+  grid-template-areas:
+    '. river-top .'
+    'river-left info river-right'
+    '. river-bottom .';
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  justify-items: center;
+  gap: 6px 8px;
+  width: 100%;
+  max-width: 540px;
+  perspective: 720px;
+  perspective-origin: 50% 45%;
+}
+
+.river-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  /* 弃牌平躺在牌桌上：近大远小、带透视缩短 */
+  transform: rotateX(42deg);
+  transform-origin: 50% 50%;
+}
+
+.river-zone--top {
+  grid-area: river-top;
+  max-width: calc(var(--tile-xs, 18px) * 6 + 10px);
+}
+
+.river-zone--bottom {
+  grid-area: river-bottom;
+  max-width: calc(var(--tile-xs, 18px) * 6 + 10px);
+}
+
+.river-zone--left {
+  grid-area: river-left;
+  max-width: calc(var(--tile-xs, 18px) * 2 + 2px);
+  justify-content: flex-start;
+}
+
+.river-zone--right {
+  grid-area: river-right;
+  max-width: calc(var(--tile-xs, 18px) * 2 + 2px);
+  justify-content: flex-start;
+}
+
+.center-card {
+  grid-area: info;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 22px;
+  border-radius: 16px;
+  background: rgba(255, 252, 244, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.65);
+  text-align: center;
+}
+
+.wall-label {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+
+.wall-last-tag {
+  margin: 2px 0 0;
+}
+
+.wall-label b {
+  color: var(--gold);
+  font-size: 20px;
+  margin: 0 2px;
+}
+
+.chicken-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.turn-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: #7a4d12;
+}
+
+.hand {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.tile-btn {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.tile-danger {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  padding: 0 3px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.tile-btn:hover:not(:disabled) {
+  transform: translateY(-3px);
+}
+
+.tile-btn--selected {
+  transform: translateY(-7px);
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.tile-btn--disabled {
+  opacity: 0.55;
+  cursor: default;
+}

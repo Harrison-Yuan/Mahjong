@@ -86,6 +86,39 @@ const feedbackMessage = computed(
 
 const fanKindLabel = computed(() => (fanFeedback.value && props.question.selfDraw ? '自摸' : '点胡'))
 
+// 本题的算法过程：把方法逐步套到这道题上，学习者能照着复核
+const ukeireTileNames = computed(() =>
+  (ukeireFeedback.value?.effective ?? []).map((e) => e.tile.label).join('、'),
+)
+
+const ukeireTrace = computed(() => {
+  const fb = ukeireFeedback.value
+  if (!fb) return ''
+  const parts = fb.effective.map((e) => `${e.tile.label} ${e.remaining} 张`)
+  return `${parts.join(' ＋ ')} ＝ ${fb.answerTotal} 张`
+})
+
+const waitsTotal = computed(() =>
+  (waitsFeedback.value?.waits ?? []).reduce((sum, w) => sum + w.remaining, 0),
+)
+
+const fanTrace = computed(() => {
+  const sheet = fanFeedback.value?.sheet
+  if (!sheet) return ''
+  const additive = sheet.lines
+    .filter((l) => l.kind === 'additive')
+    .reduce((sum, l) => sum + l.value, 0)
+  return `名目 ${sheet.mainFanTotal} 番，加小项 ${additive} 番，共 ${sheet.fanTotal} 番`
+})
+
+const discardTrace = computed(() => {
+  const fb = discardFeedback.value
+  if (!fb) return ''
+  const names = fb.bestDiscards.map((t) => t.label).join('、')
+  const bestUkeire = fb.candidates.find((c) => c.isBest)?.ukeireTotal ?? 0
+  return `打 ${names} 最划算：仍是 ${fb.bestShanten} 向听，能摸的牌还有 ${bestUkeire} 张`
+})
+
 const gateBadge = computed(() => {
   const fb = fanFeedback.value
   if (!fb) return { text: '', ok: false }
@@ -116,6 +149,10 @@ onMounted(() => {
 
     <!-- 弃牌候选表 -->
     <div v-if="discardFeedback" class="candidates">
+      <p class="method-note">
+        <b>怎么选</b>：逐张试打，打完变慢的直接淘汰 → 剩下的一样快时比能摸的牌谁更多 →
+        还并列就留两面和连形。本题 {{ discardTrace }}。
+      </p>
       <div class="candidate-head-row">
         <span>最优弃牌</span>
         <span class="best-chips">
@@ -229,8 +266,13 @@ onMounted(() => {
       </p>
     </div>
 
-    <!-- 数进张：有效牌明细 -->
+    <!-- 数进张：有效牌明细 + 求和过程 -->
     <div v-if="ukeireFeedback" class="candidates">
+      <p class="method-note">
+        <b>怎么数</b>：打 {{ question.discard?.label ?? '' }} 后把差一张的半成品圈出来 → 要摸的牌列成清单（
+        {{ ukeireFeedback.effective.length }} 种：{{ ukeireTileNames }}）→ 每种剩几张 = 4 − 已见张数，再加起来：
+        {{ ukeireTrace }}
+      </p>
       <div class="candidate-head-row">
         <span>有效牌明细（共 {{ ukeireFeedback.answerTotal }} 张）</span>
         <span class="best-chips">
@@ -253,6 +295,11 @@ onMounted(() => {
 
     <!-- 听口识别：全部和牌张与剩余 -->
     <div v-if="waitsFeedback" class="candidates">
+      <p class="method-note">
+        <b>怎么找全</b>：先找出没配完的那处 → 按半成品写下和牌张 → 连着的牌多切几种试 →
+        去重后逐张验证。本题 {{ waitsFeedback.waits.length }} 种和牌张，每张剩 = 4 − 已见，一共还能摸到
+        {{ waitsTotal }} 张。
+      </p>
       <div class="candidate-head-row">
         <span>全部和牌张</span>
         <span class="best-chips">
@@ -281,6 +328,10 @@ onMounted(() => {
 
     <!-- 算番门槛：番种明细与门槛结论 -->
     <div v-if="fanFeedback" class="candidates">
+      <p class="method-note">
+        <b>怎么算</b>：先把这手牌说成一个名字 → 能合成更贵的名字就用贵的（低名不再重复计）→
+        自摸等小项逐条加 → 最后比通行证门槛。本题 {{ fanTrace }}。
+      </p>
       <div class="candidate-head-row">
         <span>
           算番单（{{ fanKindLabel }}）
@@ -393,6 +444,21 @@ onMounted(() => {
   font-size: 11.5px;
   line-height: 1.55;
   color: var(--ink-dim);
+}
+
+.method-note {
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border-left: 3px solid var(--gold);
+  background: var(--gold-bg);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+
+.method-note b {
+  color: var(--gold);
 }
 
 .candidates {

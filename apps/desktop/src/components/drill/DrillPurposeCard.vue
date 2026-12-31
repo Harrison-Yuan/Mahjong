@@ -33,14 +33,17 @@ defineProps<{
     </div>
     <div class="fold">
       <input id="fold-purpose" class="fold-toggle" type="checkbox" />
-      <label class="fold-head" for="fold-purpose">训练目的 · 意义 · 要点（点开看）</label>
+      <label class="fold-head" for="fold-purpose">训练目的 · 意义 · 算法 · 要点（点开看）</label>
       <div class="fold-body">
         <div class="purpose-body">
           <p class="purpose-line"><b>训练目的</b>{{ meta.goal }}</p>
           <p class="purpose-line"><b>训练意义</b>{{ meta.meaning }}</p>
-          <ul class="purpose-tips">
-            <li v-for="(tip, ti) in meta.tips" :key="ti">{{ tip }}</li>
-          </ul>
+          <p class="purpose-line">
+            <b>本项算法</b>{{ meta.formula }}
+            <span class="muted">
+              （分 {{ meta.steps.length }} 步照做：{{ meta.steps.map((s) => s.head).join(' → ') }}；每步怎么做见方法栏，手机上点题目上方的「方法指导」）
+            </span>
+          </p>
           <p v-if="suggestMeta" class="purpose-line purpose-line--hint">
             <b>学习建议</b>前面的基础项「{{ CIRCLED[suggestIndex] }} {{ suggestMeta.tab }}」还没掌握，建议先练它再练本项。
           </p>
@@ -97,14 +100,6 @@ defineProps<{
 }
 
 .purpose-line--hint {
-  color: var(--ink-dim);
-}
-
-.purpose-tips {
-  margin: 2px 0 0;
-  padding-left: 18px;
-  font-size: 12px;
-  line-height: 1.65;
   color: var(--ink-dim);
 }
 </style>

@@ -1,99 +1,54 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { DrillKindKey } from '../../api'
+import { DRILL_META } from './meta'
 
-withDefaults(defineProps<{ kind: DrillKindKey; expanded?: boolean }>(), { expanded: false })
+const props = withDefaults(defineProps<{ kind: DrillKindKey; expanded?: boolean }>(), {
+  expanded: false,
+})
+
+/** 当前题型自己的算法：一步一个动作，跟着做完就得到答案 */
+const meta = computed(() => DRILL_META.find((m) => m.key === props.kind) ?? DRILL_META[0])
 </script>
 
 <template>
   <aside class="side" :class="{ 'side--expanded': expanded }">
     <section class="side-card fold">
-      <h3>新手三步数向听</h3>
-      <input id="fold-side-shanten" class="fold-toggle" type="checkbox" />
-      <label class="fold-head" for="fold-side-shanten">新手三步数向听</label>
+      <h3>{{ meta.methodTitle }}</h3>
+      <input id="fold-side-method" class="fold-toggle" type="checkbox" />
+      <label class="fold-head" for="fold-side-method">{{ meta.methodTitle }}</label>
       <div class="fold-body">
+        <div class="formula formula--card">{{ meta.formula }}</div>
         <ol class="steps">
-          <li>
-            <b>数面子</b>：手里的顺子、刻子（碰 / 杠也算）各算 1 组，记为 m。
-          </li>
-          <li>
-            <b>数搭子</b>：还差 1 张成面子的两张牌（两面、嵌张、边张、对子搭），记为 t；
-            面子 + 搭子最多凑 4 组。
-          </li>
-          <li>
-            <b>数将牌</b>：有一对可作将就记 p = 1，没有记 0。
+          <li v-for="(s, si) in meta.steps" :key="si">
+            <b>{{ s.head }}</b>：{{ s.body }}
           </li>
         </ol>
-        <div class="formula formula--card">向听 = 8 − 2×m − t − p</div>
+        <p class="example">{{ meta.example }}</p>
+        <template v-if="meta.quickRef">
+          <p class="notes-title">速查表</p>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>{{ meta.quickRefHead?.[0] ?? '牌形' }}</th>
+                  <th>{{ meta.quickRefHead?.[1] ?? '要摸的牌' }}</th>
+                  <th>{{ meta.quickRefHead?.[2] ?? '满额张数' }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(q, qi) in meta.quickRef" :key="qi">
+                  <td>{{ q.shape }}</td>
+                  <td>{{ q.tiles }}</td>
+                  <td class="num">{{ q.count }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+        <p class="notes-title">容易算错的地方</p>
         <ul class="tips">
-          <li><b>0 向听</b> = 已经听牌（下叫）；<b>1 向听</b> = 再进一张有效牌就能听牌。</li>
-          <li>先数完整面子，再看搭子；不要先纠结打哪张，结构看清了答案自然出来。</li>
-          <li>有 4 对以上时再考虑七对路线（练习里先只出标准型题目）。</li>
-        </ul>
-      </div>
-    </section>
-
-    <section v-if="kind === 'route'" class="side-card fold">
-      <h3>做牌三步法</h3>
-      <input id="fold-side-route" class="fold-toggle" type="checkbox" />
-      <label class="fold-head" for="fold-side-route">做牌三步法</label>
-      <div class="fold-body">
-        <ol class="steps">
-          <li><b>看结构</b>：对子多 → 七对 / 大对子；同花色多 → 清一色；散牌 → 平胡速攻。</li>
-          <li><b>算差距</b>：目标牌型的专用向听不能比最快向听慢，否则先放弃（本练习按此判定目标）。</li>
-          <li>
-            <b>算承诺成本</b>：20 万局自对弈实测——为大牌锁死牌型（不碰、不拆形）本身要付分，
-            只有实测溢价为正才值得改做。
-          </li>
-        </ol>
-        <ul class="tips">
-          <li>
-            <b>七对</b>：起手 ≥5 对就把七对当目标，但<b>不要为它拒绝碰牌</b>：专家口径实测锁死七对 1
-            向听只是持平、2 向听起每局亏 11~15 分，而顺其自然本就有 14%（1 向听）的出现率；已 6
-            对听牌时才是真的做七对。
-          </li>
-          <li><b>大对子</b>：专家口径下承诺做牌同样亏（-2 ~ -10 分/局）；碰牌顺就顺势做，别为它硬拆两面。</li>
-          <li>
-            <b>清一色</b>：唯一可能微正的路线，但只有专用 ≤2 向听（同花色 ≥10 张、零滞后）才有 +1.5~2
-            分/局，3 向听起转负，4 向听以上强做每局亏 3~10 分。
-          </li>
-          <li><b>捉鸡</b>：能早下叫保听 &gt; 有豆 / ≥5 番点胡 &gt; 无豆平胡单靠自摸。</li>
-        </ul>
-      </div>
-    </section>
-
-    <section v-else-if="kind === 'read'" class="side-card fold">
-      <h3>读牌三步猜手牌</h3>
-      <input id="fold-side-read" class="fold-toggle" type="checkbox" />
-      <label class="fold-head" for="fold-side-read">读牌三步猜手牌</label>
-      <div class="fold-body">
-        <ol class="steps">
-          <li><b>看副露</b>：副露越多、越晚，越接近听牌；碰了两组刻子的通常只差一组面子。</li>
-          <li>
-            <b>看牌河</b>：中张连打多半在收同花色（清一色）；几乎不打某门、只打边张孤张，说明在留那门的搭子。
-          </li>
-          <li><b>看熟张与节奏</b>：牌河里已有的牌是现物；中盘后突然改打生张，往往已经听牌。</li>
-        </ol>
-        <ul class="tips">
-          <li><b>已报听</b>是明牌线索：报听家一定听牌，优先防他。</li>
-          <li><b>有豆</b>的对手可以无门槛点胡平胡，比没豆的更要防。</li>
-          <li>三家都接近时，选<b>副露更多 + 牌河更整齐</b>的那家；暗手张数少（副露多）不代表牌差。</li>
-        </ul>
-      </div>
-    </section>
-
-    <section v-else class="side-card fold">
-      <h3>快速下叫口诀</h3>
-      <input id="fold-side-discard" class="fold-toggle" type="checkbox" />
-      <label class="fold-head" for="fold-side-discard">快速下叫口诀</label>
-      <div class="fold-body">
-        <ul class="tips">
-          <li><b>向听优先</b>：先保证打完后向听最小，再比进张。</li>
-          <li>
-            <b>同向听比进张</b>：有效牌剩余张数越多，下叫和和牌概率越高（两面约 8 张，嵌张 / 边张 /
-            双碰 4 张）。
-          </li>
-          <li><b>小口诀</b>：先打孤张和边张，留住中张与两面；对子多了看七对，碰牌多了看大对子。</li>
-          <li><b>无豆提醒</b>：捉鸡无通行证时平胡只能自摸，能杠就杠，或做 ≥5 番牌型（大对子 / 单钓 / 七对）。</li>
+          <li v-for="(n, ni) in meta.notes" :key="ni">{{ n }}</li>
         </ul>
       </div>
     </section>
@@ -134,7 +89,7 @@ withDefaults(defineProps<{ kind: DrillKindKey; expanded?: boolean }>(), { expand
 }
 
 .steps {
-  margin-bottom: 10px;
+  margin-bottom: 6px;
 }
 
 .steps b,
@@ -146,6 +101,17 @@ withDefaults(defineProps<{ kind: DrillKindKey; expanded?: boolean }>(), { expand
   margin-top: 9px;
 }
 
+.example {
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+  background: var(--card-soft);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
 .formula {
   font-size: 12.5px;
   font-weight: 600;
@@ -153,13 +119,68 @@ withDefaults(defineProps<{ kind: DrillKindKey; expanded?: boolean }>(), { expand
 }
 
 .formula--card {
+  margin-bottom: 10px;
   padding: 9px 12px;
   border-radius: 10px;
   background: var(--gold-bg);
   color: var(--gold);
   text-align: center;
-  font-size: 14px;
+  font-size: 13.5px;
   letter-spacing: 0.02em;
+}
+
+.table-wrap {
+  margin-top: 7px;
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.data-table th,
+.data-table td {
+  padding: 6px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-dim);
+  vertical-align: top;
+}
+
+.data-table th {
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--card-soft);
+}
+
+.data-table td:first-child {
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.data-table td.num {
+  color: var(--gold);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.notes-title {
+  margin: 11px 0 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink-dim);
 }
 
 @media (min-width: 1001px) {

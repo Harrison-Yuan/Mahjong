@@ -1,0 +1,245 @@
+<script setup lang="ts">
+import TileBack from '../TileBack.vue'
+import TileFace from '../TileFace.vue'
+import type {
+  CoachAdviceView,
+  PlayPlayerView,
+  PlayStateView,
+  TableReadView,
+} from '../../api'
+import { dangerClass } from './playHelpers'
+
+const props = defineProps<{
+  state: PlayStateView
+  self: PlayPlayerView
+  right: PlayPlayerView
+  top: PlayPlayerView
+  left: PlayPlayerView
+  selectedTile: number | null
+  clickableTiles: Set<number>
+  coach: CoachAdviceView | null
+  coachEnabled: boolean
+  humanTurn: boolean
+  loading: boolean
+  settlement: boolean
+  tableRead: TableReadView | null
+}>()
+
+const emit = defineEmits<{
+  (e: 'pick', index: number): void
+}>()
+
+/** 上下家手牌立体感：越靠下（离本家越近）的牌略大，形成近大远小 */
+function sideBackStyle(n: number, total: number): Record<string, string> {
+  const t = total > 1 ? (n - 1) / (total - 1) : 1
+  const scale = 0.82 + 0.18 * t
+  return { '--side-scale': scale.toFixed(3) }
+}
+
+function tileDanger(index: number): { score: number; label: string; dealInPct: number } | null {
+  const scores = props.tableRead?.dangerScores
+  if (!scores || scores.length <= index) return null
+  return {
+    score: scores[index],
+    label: props.tableRead?.dangerLabels?.[index] ?? '',
+    dealInPct: props.tableRead?.dangerDealInPct?.[index] ?? 0,
+  }
+}
+</script>
+
+<template>
+  <div class="play-grid">
+    <section
+      class="pseat pseat--top"
+      :class="{ 'pseat--current': top.isCurrent, 'pseat--dealer': top.isDealer }"
+    >
+      <div class="pseat-head">
+        <span class="pseat-name">对家</span>
+        <span v-if="top.isDealer" class="dealer-badge">庄</span>
+        <span v-if="top.declaredTing" class="tag tag--gold">报听</span>
+        <span v-if="top.hasPass" class="tag tag--green">有豆</span>
+        <span
+          v-if="top.passedWin"
+          class="tag tag--pass"
+          title="过水：本巡放弃过点胡，到再次摸牌/碰杠前不能再点胡"
+        >过水</span>
+        <span class="muted">手牌 {{ top.handCount }} 张</span>
+      </div>
+      <!-- 对家手牌只露背面，一排摆开 -->
+      <div v-if="top.handCount" class="hand-backs hand-backs--top">
+        <TileBack v-for="n in top.handCount" :key="`top-b-${n}`" size="s" />
+      </div>
+      <div v-if="top.melds.length" class="melds">
+        <div v-for="(m, i) in top.melds" :key="i" class="meld">
+          <TileFace :index="m.tile.index" :suit="m.tile.suit" :rank="m.tile.rank" size="s" />
+          <span class="meld-label">{{ m.label }}</span>
+        </div>
+      </div>
+    </section>
+
+    <section
+      v-for="side in [
+        { key: 'left', name: '上家', player: left },
+        { key: 'right', name: '下家', player: right },
+      ]"
+      :key="side.key"
+      class="pseat pseat--side"
+      :class="[`pseat--${side.key}`, { 'pseat--current': side.player.isCurrent, 'pseat--dealer': side.player.isDealer }]"
+    >
+      <div class="pseat-head pseat-head--wrap">
+        <span class="pseat-name">{{ side.name }}</span>
+        <span v-if="side.player.isDealer" class="dealer-badge">庄</span>
+        <span v-if="side.player.declaredTing" class="tag tag--gold">报听</span>
+        <span v-if="side.player.hasPass" class="tag tag--green">有豆</span>
+        <span
+          v-if="side.player.passedWin"
+          class="tag tag--pass"
+          title="过水：本巡放弃过点胡，到再次摸牌/碰杠前不能再点胡"
+        >过水</span>
+        <span class="muted">{{ side.player.handCount }} 张</span>
+      </div>
+      <!-- 上下家手牌：侧面视角，只看到立牌厚度 -->
+      <div
+        v-if="side.player.handCount"
+        class="hand-backs hand-backs--side"
+        :class="`hand-backs--${side.key}`"
+      >
+        <TileBack
+          v-for="n in side.player.handCount"
+          :key="`${side.key}-b-${n}`"
+          size="s"
+          :style="sideBackStyle(n, side.player.handCount)"
+        />
+      </div>
+      <div v-if="side.player.melds.length" class="melds melds--narrow">
+        <div v-for="(m, i) in side.player.melds" :key="i" class="meld">
+          <TileFace :index="m.tile.index" :suit="m.tile.suit" :rank="m.tile.rank" size="xs" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 牌桌中央：四家牌河按真实方位摆在中间 -->
+    <div class="center">
+      <div class="table-center">
+        <div class="river-zone river-zone--top" aria-label="对家牌河">
+          <TileFace
+            v-for="(d, i) in top.discards"
+            :key="`top-r-${i}`"
+            :index="d.tile.index"
+            :suit="d.tile.suit"
+            :rank="d.tile.rank"
+            size="xs"
+          />
+        </div>
+        <div class="river-zone river-zone--left" aria-label="上家牌河">
+          <TileFace
+            v-for="(d, i) in left.discards"
+            :key="`left-r-${i}`"
+            :index="d.tile.index"
+            :suit="d.tile.suit"
+            :rank="d.tile.rank"
+            size="xs"
+          />
+        </div>
+        <div class="center-card">
+          <p class="wall-label">牌墙剩余 <b>{{ state.wallRemaining }}</b></p>
+          <p v-if="state.wallRemaining === 0 && !settlement" class="wall-last-tag">
+            <span class="tag tag--gold" title="牌墙已摸完：当前自摸和牌计海底捞月，打出的最后一张被胡计河底捞鱼">
+              {{ state.phase === 'claim' ? '河底捞鱼（最后一张弃牌）' : '海底牌（最后一张）' }}
+            </span>
+          </p>
+          <div class="chicken-row">
+            <template v-if="state.chickens.indicator">
+              <span class="muted">翻牌鸡</span>
+              <TileFace
+                :index="state.chickens.chickenTile!.index"
+                :suit="state.chickens.chickenTile!.suit"
+                :rank="state.chickens.chickenTile!.rank"
+                size="xs"
+              />
+              <span v-if="state.chickens.goldYaoji" class="tag tag--gold">金幺鸡</span>
+              <span v-if="state.chickens.goldWuguji" class="tag tag--gold">金乌骨鸡</span>
+            </template>
+            <span v-else class="muted">幺鸡 1番 · 乌骨鸡 2番</span>
+          </div>
+          <p v-if="humanTurn" class="turn-hint">
+            {{ state.phase === 'claim' ? '等待你决定是否碰 / 杠 / 胡' : '轮到你出牌' }}
+          </p>
+          <p v-else-if="!settlement" class="turn-hint muted">对手行动中…</p>
+        </div>
+        <div class="river-zone river-zone--right" aria-label="下家牌河">
+          <TileFace
+            v-for="(d, i) in right.discards"
+            :key="`right-r-${i}`"
+            :index="d.tile.index"
+            :suit="d.tile.suit"
+            :rank="d.tile.rank"
+            size="xs"
+          />
+        </div>
+        <div class="river-zone river-zone--bottom" aria-label="本家牌河">
+          <TileFace
+            v-for="(d, i) in self.discards"
+            :key="`self-r-${i}`"
+            :index="d.tile.index"
+            :suit="d.tile.suit"
+            :rank="d.tile.rank"
+            size="xs"
+          />
+        </div>
+      </div>
+    </div>
+
+    <section
+      class="pseat pseat--bottom"
+      :class="{ 'pseat--current': self.isCurrent, 'pseat--dealer': self.isDealer }"
+    >
+      <div class="pseat-head">
+        <span class="pseat-name">本家</span>
+        <span v-if="self.isDealer" class="dealer-badge">庄</span>
+        <span v-if="self.declaredTing" class="tag tag--gold">报听</span>
+        <span v-if="self.hasPass" class="tag tag--green">有豆（通行证）</span>
+        <span
+          v-if="self.passedWin"
+          class="tag tag--pass"
+          title="过水：本巡放弃过点胡，到再次摸牌/碰杠前不能再点胡"
+        >过水（本巡不能点胡）</span>
+        <span class="muted">手牌 {{ self.handCount }} 张</span>
+      </div>
+      <div v-if="self.melds.length" class="melds">
+        <div v-for="(m, i) in self.melds" :key="i" class="meld">
+          <TileFace :index="m.tile.index" :suit="m.tile.suit" :rank="m.tile.rank" size="s" />
+          <span class="meld-label">{{ m.label }}</span>
+        </div>
+      </div>
+
+      <div class="hand hand--large">
+        <button
+          v-for="(t, i) in self.hand"
+          :key="`${t.index}-${i}`"
+          type="button"
+          class="tile-btn"
+          :class="{
+            'tile-btn--selected': selectedTile === t.index,
+            'tile-btn--coach':
+              coachEnabled &&
+              !!coach?.recommendedTiles.some((rt) => rt.index === t.index),
+            'tile-btn--disabled': humanTurn && !clickableTiles.has(t.index),
+          }"
+          :disabled="loading || !humanTurn || !clickableTiles.has(t.index)"
+          @click="emit('pick', t.index)"
+        >
+          <TileFace :index="t.index" :suit="t.suit" :rank="t.rank" size="l" />
+          <span
+            v-if="coachEnabled && tileDanger(t.index)"
+            class="tile-danger"
+            :class="dangerClass(tileDanger(t.index)!.score)"
+            :title="`放铳危险度 ${tileDanger(t.index)!.score}/100（${tileDanger(t.index)!.label}）· 约 ${tileDanger(t.index)!.dealInPct}% 被和`"
+          >
+            {{ tileDanger(t.index)!.score }}
+          </span>
+        </button>
+      </div>
+    </section>
+  </div>
+</template>

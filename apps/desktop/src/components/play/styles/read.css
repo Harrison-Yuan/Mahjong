@@ -1,0 +1,324 @@
+.reads {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+}
+
+.reads-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.reads-title {
+  margin: 2px 0 0;
+  font-size: 17px;
+}
+
+/* 右侧栏只有 300 多像素宽，读牌一律单列纵向排，靠内的行自己做层次 */
+.stage-meter {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 130px;
+}
+
+.stage-label {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.stage-track,
+.read-bar {
+  display: block;
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.stage-fill,
+.read-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gold);
+  transition: width 0.25s ease;
+}
+
+.read-bar-fill.danger--safe {
+  background: rgba(87, 214, 141, 0.8);
+}
+
+.read-bar-fill.danger--mid {
+  background: rgba(226, 189, 114, 0.9);
+}
+
+.read-bar-fill.danger--high {
+  background: rgba(226, 106, 106, 0.9);
+}
+
+.reads-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.read-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: var(--card-soft);
+  border: 1px solid var(--card-border);
+}
+
+.read-card--alert {
+  border-color: rgba(226, 106, 106, 0.42);
+  background: linear-gradient(0deg, rgba(226, 106, 106, 0.07), rgba(226, 106, 106, 0.07)),
+    var(--card-soft);
+}
+
+.read-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.read-name {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.read-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.read-tags .tag {
+  background: var(--card-soft);
+  border: 1px solid var(--card-border);
+  color: var(--ink-dim);
+  font-weight: 600;
+}
+
+.read-tags .tag--gold,
+.read-tags .tag--green {
+  font-weight: 700;
+}
+
+.read-routes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.read-routes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 1px 8px;
+  font-size: 12px;
+}
+
+.read-route-name {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.read-conf {
+  font-weight: 700;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.read-evidence {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.read-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.read-waits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.read-waits-title {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.read-waits-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.read-wait-chip {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(226, 106, 106, 0.12);
+  border: 1px solid rgba(226, 106, 106, 0.32);
+  color: #a32626;
+  cursor: help;
+  font-variant-numeric: tabular-nums;
+}
+
+.danger-deal-in {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  cursor: help;
+}
+
+.sub-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--gold);
+}
+
+.draws {
+  margin-top: 10px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.arrive-bar {
+  display: inline-block;
+  width: 46px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.arrive-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #6cc48a, #e2bd72);
+}
+
+.routes {
+  margin-top: 10px;
+}
+
+.route-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+}
+
+.route-basis {
+  margin: 1px 0 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.memory {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--gold-border);
+}
+
+/* 同样在窄侧栏里：记忆清单也单列，一条一格读完 */
+.memory-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.memory-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--card-border);
+}
+
+.memory-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.memory-badge {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid var(--card-border);
+  color: var(--ink-dim);
+}
+
+.memory-badge--meld_watch,
+.memory-badge--pass {
+  background: rgba(226, 106, 106, 0.12);
+  border-color: rgba(226, 106, 106, 0.34);
+  color: #a32626;
+}
+
+.memory-badge--avoid_suit {
+  background: rgba(226, 189, 114, 0.16);
+  border-color: rgba(226, 189, 114, 0.4);
+  color: #8a6212;
+}
+
+.memory-badge--genbutsu {
+  background: rgba(87, 214, 141, 0.12);
+  border-color: rgba(87, 214, 141, 0.32);
+  color: #1f7a45;
+}
+
+.memory-detail {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.memory-tiles {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+}
+
+.read-legend {
+  margin: 0;
+  font-size: 11.5px;
+}

@@ -1,0 +1,109 @@
+@media (min-width: 721px) and (max-height: 820px) {
+  .play {
+    gap: 8px;
+  }
+
+  .play-subnav {
+    padding: 2px;
+  }
+
+  .play-head p {
+    display: none;
+  }
+
+  .play3d-wrap {
+    height: clamp(340px, calc(100dvh - 280px), 640px);
+  }
+
+  .seat-hud {
+    padding: 3px 7px;
+  }
+
+  .center-hud {
+    padding: 5px 8px;
+  }
+
+  .cockpit-side {
+    max-height: calc(100vh - 150px);
+  }
+}
+
+/* 手机横屏：放在移动端样式之后覆盖，压缩顶部信息并让 3D 牌桌落在首屏里 */
+@media (orientation: landscape) and (max-height: 600px) {
+  .play {
+    gap: 6px;
+    padding-bottom: 14px;
+  }
+
+  .play-head {
+    gap: 6px;
+  }
+
+  .play-head p {
+    display: none;
+  }
+
+  .play-head h2 {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .play-subnav {
+    padding: 2px;
+  }
+
+  .play3d-wrap {
+    height: clamp(230px, 63dvh, 430px);
+    border-radius: 12px;
+  }
+
+  .play-controls {
+    gap: 8px;
+  }
+
+  .seat-hud {
+    padding: 2px 5px;
+  }
+
+  .seat-hud .pseat-head {
+    font-size: 10px;
+    gap: 3px;
+  }
+
+  .seat-hud .muted {
+    font-size: 9.5px;
+  }
+
+  .seat-hud--left,
+  .seat-hud--right {
+    max-width: 20%;
+  }
+
+  .center-hud {
+    padding: 4px 6px;
+    gap: 2px;
+    max-width: 34%;
+  }
+
+  .center-hud .wall-label {
+    font-size: 10px;
+  }
+
+  .center-hud .wall-label b {
+    font-size: 14px;
+  }
+
+  .center-hud .muted,
+  .center-hud .turn-hint {
+    font-size: 9.5px;
+  }
+
+  .actions {
+    position: static;
+    flex-wrap: wrap;
+    padding: 8px 0;
+    border-top: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+}

@@ -1,0 +1,464 @@
+@media (max-width: 720px) {
+  .play {
+    gap: 10px;
+    padding-bottom: 88px;
+  }
+
+  .play3d-wrap {
+    height: clamp(340px, 52vh, 470px);
+    border-radius: 14px;
+  }
+
+  .seat-hud {
+    padding: 3px 6px;
+  }
+
+  .seat-hud .pseat-head {
+    font-size: 10.5px;
+    gap: 4px;
+  }
+
+  .seat-hud .muted {
+    font-size: 10px;
+  }
+
+  .seat-hud--left,
+  .seat-hud--right {
+    max-width: 26%;
+  }
+
+  .center-hud {
+    padding: 5px 7px;
+    gap: 2px;
+    max-width: 46%;
+  }
+
+  .center-hud .wall-label {
+    font-size: 10.5px;
+  }
+
+  .center-hud .wall-label b {
+    font-size: 15px;
+  }
+
+  .center-hud .muted,
+  .center-hud .turn-hint {
+    font-size: 10px;
+  }
+
+  /* 高频优先：牌桌与结算在前，教练深度内容在后 */
+  .cockpit,
+  .cockpit-main,
+  .cockpit-side {
+    display: contents;
+  }
+
+  .play-grid,
+  .play3d-wrap,
+  .play-controls {
+    order: 1;
+  }
+  .settle {
+    order: 2;
+  }
+  .coach {
+    order: 3;
+  }
+  .memory {
+    order: 4;
+  }
+  .reads {
+    order: 5;
+  }
+
+  .chip--seed {
+    display: none;
+  }
+  /* 折叠头已带标题，桌面端的区块头在手机上收起 */
+  .memory .reads-head,
+  .reads .reads-head {
+    display: none;
+  }
+
+  /* 出牌 / 碰杠胡 / 过 —— 固定在拇指区，每手必点不用再找 */
+  .actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(52px + var(--safe-bottom));
+    z-index: 36;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 12px;
+    background: rgba(253, 250, 242, 0.97);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--card-border);
+  }
+
+  .play-head {
+    gap: 8px;
+  }
+
+  .meta-row {
+    gap: 6px;
+  }
+
+  .chip {
+    font-size: 11.5px;
+    padding: 4px 9px;
+  }
+
+  .head-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .head-actions .btn {
+    flex: 1;
+    padding: 9px 12px;
+    font-size: 13.5px;
+  }
+
+  .btn-ghost {
+    padding: 8px 12px;
+  }
+
+  .coach {
+    padding: 12px;
+    border-radius: 14px;
+    gap: 8px;
+  }
+
+  .coach-headline {
+    font-size: 17px;
+  }
+
+  .coach-metrics {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .coach-metric {
+    flex: 1 1 30%;
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+
+  .coach-metric b {
+    font-size: 13px;
+  }
+
+  .coach-reasons {
+    font-size: 12px;
+  }
+
+  .coach-table {
+    font-size: 12px;
+  }
+
+  .coach-table th,
+  .coach-table td {
+    padding: 6px 8px;
+  }
+
+  .draws {
+    margin-top: 8px;
+  }
+
+  .draws .coach-table td:last-child {
+    white-space: normal;
+    min-width: 150px;
+  }
+
+  .reads,
+  .memory {
+    padding: 12px;
+    border-radius: 14px;
+  }
+
+  .reads-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .reads-title {
+    font-size: 16px;
+  }
+
+  .read-card,
+  .memory-card {
+    padding: 9px 10px;
+  }
+
+  .play-grid {
+    padding: 10px 6px 12px;
+    gap: 6px;
+    border-radius: 16px;
+    /* 真实牌桌视角：本家在下方，对家在上方，上家在左、下家在右，牌墙居中 */
+    grid-template-areas:
+      'top top top'
+      'left center right'
+      'bottom bottom bottom';
+    grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.86fr) minmax(0, 0.82fr);
+  }
+
+  .pseat {
+    padding: 6px 4px;
+  }
+
+  /* 对家 13 张牌背一排放下 */
+  .hand-backs--top {
+    --tile-s: clamp(15px, 4.3vw, 22px);
+    gap: 1px;
+  }
+
+  .hand-backs--top {
+    padding: 3px 4px 8px;
+  }
+
+  .hand-backs--side :deep(.tile-back + .tile-back) {
+    margin-top: calc(var(--tile-s, 24px) * -0.88);
+  }
+
+  .table-center {
+    gap: 4px 5px;
+  }
+
+  .river-zone {
+    gap: 1px;
+    transform: rotateX(32deg);
+  }
+
+  .melds {
+    transform: perspective(560px) rotateX(26deg);
+  }
+
+  .river-zone--top,
+  .river-zone--bottom {
+    max-width: calc(var(--tile-xs, 18px) * 6 + 5px);
+  }
+
+  .center-card {
+    padding: 6px 4px;
+    gap: 4px;
+    border-radius: 12px;
+  }
+
+  .center-card .muted,
+  .turn-hint {
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  .wall-label {
+    font-size: 11px;
+  }
+
+  .wall-label b {
+    font-size: 15px;
+  }
+
+  .chicken-row {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 3px;
+  }
+
+  .hand {
+    gap: 4px;
+  }
+
+  .act-btn {
+    min-height: 44px;
+    padding: 10px 18px;
+  }
+
+  .actions {
+    gap: 8px;
+  }
+
+  .settle {
+    padding: 14px 12px;
+    border-radius: 14px;
+  }
+
+  .settle-title {
+    font-size: 19px;
+  }
+
+  .net-grid {
+    gap: 6px;
+  }
+
+  .net-value {
+    font-size: 16px;
+  }
+
+  .fan-line {
+    padding: 7px 8px;
+    gap: 6px;
+  }
+
+  .settle-line {
+    padding: 7px 8px;
+  }
+
+  .sub-title {
+    font-size: 12.5px;
+  }
+}
+
+/* 手机端教练就近化：手牌上方摘要条 + 底部面板分页，不再上下翻找 */
+@media (max-width: 720px) {
+  .play-subnav {
+    display: flex;
+    align-self: stretch;
+  }
+
+  .subnav-btn {
+    flex: 1;
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 12.5px;
+  }
+
+  .coach-mini {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--gold-border);
+    background: var(--gold-bg);
+    text-align: left;
+  }
+
+  .coach-mini-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .coach-mini-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+  }
+
+  .coach-mini-action {
+    font-size: 14px;
+    color: var(--gold);
+  }
+
+  .coach-mini-metrics {
+    font-size: 11.5px;
+    color: var(--ink-dim);
+  }
+
+  .coach-mini-reason {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--ink);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .coach-mini-more {
+    flex: none;
+    min-height: 40px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--gold-border);
+    background: var(--card);
+    color: var(--gold);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 48;
+    background: rgba(38, 32, 20, 0.42);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
+
+  .cockpit-side {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    max-height: 82vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 10px 12px calc(64px + var(--safe-bottom));
+    border-radius: 18px 18px 0 0;
+    background: var(--bg-1);
+    border-top: 1px solid var(--gold-border);
+    box-shadow: 0 -12px 34px rgba(60, 45, 15, 0.28);
+    transform: translateY(105%);
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      transform 0.22s ease,
+      visibility 0.22s;
+  }
+
+  .cockpit-side--open {
+    transform: translateY(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    position: sticky;
+    top: -10px;
+    z-index: 2;
+    margin: -10px 0 0;
+    padding: 10px 0 8px;
+    background: var(--bg-1);
+  }
+
+  .cockpit-side .pane {
+    display: none;
+  }
+
+  .cockpit-side .pane.pane--active {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* 面板里的说明直接展开，不再多一次折叠点击 */
+  .cockpit-side .fold-head,
+  .cockpit-side .fold-toggle {
+    display: none;
+  }
+
+  .cockpit-side .fold-body {
+    display: block;
+  }
+}
+
+/* 桌面矮窗口（768p / 900p 笔记本等）：压缩间距，把高度让给 3D 牌桌 */

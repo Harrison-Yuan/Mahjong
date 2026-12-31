@@ -333,7 +333,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <h2 class="drill-title">按成长路径练：向听 → 进张 → 切牌 → 听口 → 路线 → 算番 → 读牌</h2>
         <p class="drill-sub">
           建议按 ①→⑦ 的顺序练：先看懂手牌结构，再算清进张，然后练切牌与听口，接着学做牌取舍与算番门槛，最后读对手。
-          每题都有引擎拆解，并标注题型。
+          每个专项都像向听公式一样给出可照算的步骤（右侧方法栏 / 「方法指导」），每题都有引擎拆解，并标注题型。
         </p>
       </div>
       <div class="mode-tabs">
