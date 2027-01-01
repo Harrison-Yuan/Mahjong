@@ -18,11 +18,31 @@ pub(super) fn group_text(tiles: &[Tile]) -> String {
     tiles.iter().map(|t| t.label()).collect::<Vec<_>>().join("")
 }
 
-/// 复合形提示：识别整手牌里的同花色局部复合形，给出拆法、进张与取舍说明。
+/// 复合形提示：识别整手牌里的同花色局部复合形，给出角色徽标、拆法与取舍说明。
+///
+/// 每条提示都带三样教学信息（与图鉴同一套引擎口径，不另写说法）：
+/// 1. 角色徽标 `【定海形｜已含成品面子，别拆】`——和「复合形策略图鉴」里的推荐标识同源；
+/// 2. 引擎生成的拆法 / 进张说明（`ShapeGuide.note`）；
+/// 3. 「进张多 ≠ 更快」的落地条件：块数已满（面子 + 搭子 ≥4 块，`plan_blocks` 的 `surplus > 0`）时，
+///    潜力形 / 替补形的进张再多也不降向听，先拆它；块数没满时，潜力形的宽进张能直接开新块，值得留。
 pub fn compound_shape_notes(tiles: &[Tile]) -> Vec<String> {
+    use crate::shape::ShapeRole;
+    let blocks_full = shanten::plan_blocks(&TileCounts::of(tiles), 0).surplus > 0;
     crate::shape::detect_hand_shapes(tiles)
         .into_iter()
-        .map(|g| g.note)
+        .map(|g| {
+            let tail = match g.role {
+                ShapeRole::Flex if blocks_full => {
+                    "（手牌块数已满 4 块：这一档的进张再多也不降向听——进张多 ≠ 更快，先拆它。）"
+                }
+                ShapeRole::Flex => "（手牌块数没满：留着它开新块，宽进张能直接涨一块。）",
+                ShapeRole::Reserve if blocks_full => {
+                    "（手牌搭子过剩：进张多 ≠ 更快，先数块数再比进张，从它拆起。）"
+                }
+                _ => "",
+            };
+            format!("【{}｜{}】{}{}", g.role.name(), g.role.hint(), g.note, tail)
+        })
         .collect()
 }
 
@@ -226,6 +246,48 @@ mod tests {
             "{note}"
         );
         assert!(note.contains("11 张"), "{note}");
+    }
+
+    #[test]
+    fn compound_shape_notes_carry_role_and_block_full_lesson() {
+        // 块数已满：123条 + 357万（潜力形）+ 11/44/77/99筒四个对子 → 可拆 6 块，富余 1 块
+        let hand: Vec<Tile> = [3u8, 5, 7]
+            .iter()
+            .map(|&r| Tile::from_suited(0, r))
+            .chain([1u8, 2, 3].iter().map(|&r| Tile::from_suited(2, r)))
+            .chain([1u8, 1, 4, 4, 7, 7, 9, 9].iter().map(|&r| Tile::from_suited(1, r)))
+            .collect();
+        assert_eq!(hand.len(), 14);
+        assert!(
+            shanten::plan_blocks(&TileCounts::of(&hand), 0).surplus > 0,
+            "题面应超出 5 块预算"
+        );
+        let notes = compound_shape_notes(&hand);
+        let n = notes
+            .iter()
+            .find(|n| n.contains("三万、五万、七万"))
+            .expect("应提示 357 潜力形");
+        assert!(n.starts_with("【潜力形｜块数没满才留，满了先拆】"), "{n}");
+        assert!(n.contains("块数已满") && n.contains("进张多 ≠ 更快"), "{n}");
+        // 富余块里的替补形（两组双对子）同样提示「进张多 ≠ 更快，从它拆起」
+        assert!(
+            notes.iter().any(|n| {
+                n.starts_with("【替补形｜搭子过剩时先拆它】") && n.contains("进张多 ≠ 更快")
+            }),
+            "{notes:?}"
+        );
+
+        // 块数没满：123m456m789m + 5p + 245s（潜力形）→ 提示「块数没满，值得留」
+        let indices = [0, 1, 2, 3, 4, 5, 6, 7, 8, 13, 19, 21, 22];
+        let tiles: Vec<Tile> = indices.iter().map(|&i| Tile(i)).collect();
+        assert!(
+            shanten::plan_blocks(&TileCounts::of(&tiles), 0).surplus <= 0,
+            "3 面子 + 245 还没占满 5 块预算"
+        );
+        let notes = compound_shape_notes(&tiles);
+        let n = &notes[0];
+        assert!(n.starts_with("【潜力形｜块数没满才留，满了先拆】"), "{n}");
+        assert!(n.contains("块数没满") && !n.contains("进张多 ≠ 更快"), "{n}");
     }
 
     #[test]

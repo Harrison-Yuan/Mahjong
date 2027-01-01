@@ -92,6 +92,33 @@ export interface FanNetView {
   avgNet: number
 }
 
+export interface WaitTruthBucketView {
+  label: string
+  n: number
+  /** 天真口径 %：把账面枚数全当在墙里 */
+  naivePct: number
+  /** 墙内真值口径 %：本局牌墙里实际存在的枚数 */
+  truthPct: number
+  /** 实测自摸 % */
+  measuredPct: number
+}
+
+/** 下叫后「账面等张 → 墙内真值」三口径实测（calibration theory） */
+export interface WaitTruthView {
+  sampleHands: number
+  /** 平均账面等张（4 − 自己手里已有） */
+  avgFace: number
+  /** 其中真在牌墙里的平均枚数 */
+  avgWall: number
+  /** 墙内 / 账面 系数 */
+  wallFactor: number
+  measuredPct: number
+  naivePct: number
+  expectedPct: number
+  truthPct: number
+  buckets: WaitTruthBucketView[]
+}
+
 export interface TenpaiStrategyView {
   sampleHands: number
   sampleSeats: number
@@ -103,6 +130,7 @@ export interface TenpaiStrategyView {
   categoryNet: CategoryNetView[]
   winMethod: TenpaiBucketView[]
   fanNet: FanNetView[]
+  waitTruth: WaitTruthView
   conclusions: string[]
   methodNote: string
 }
@@ -112,8 +140,32 @@ export interface PriorityRuleView {
   name: string
   action: string
   reason: string
+  /** 实战含义：这型牌在牌桌上到底值什么、什么局面下例外 */
+  playMeaning: string
   example: TileView[]
   exampleNote: string
+}
+
+/** 复合形四个角色（定海 / 主力 / 潜力 / 替补）的实战讲解 */
+export interface RoleGuideView {
+  /** Anchor / Core / Flex / Reserve */
+  role: string
+  /** 定海形 / 主力形 / 潜力形 / 替补形 */
+  name: string
+  /** 留牌优先级 1..4（1 最该留） */
+  priority: number
+  /** 引擎判据 */
+  measure: string
+  /** 实战含义 */
+  meaning: string
+  /** 什么时候动它、从哪儿拆起 */
+  whenToBreak: string
+  /** 学员最常犯的错 */
+  pitfall: string
+  /** 做题口令 */
+  cue: string
+  /** 代表牌型（万子） */
+  anchors: TileView[][]
 }
 
 export interface ShapeCaseCandidateView {
@@ -138,6 +190,46 @@ export interface ShapeGuideView {
   familyName: string
   ranks: TileView[]
   note: string
+  /** 随机起手 13 张出现该形状的概率（%），引擎实测；无实测数据为 null */
+  occurrencePct: number | null
+  /** 有效进张牌种数（1..9 逐张枚举，只数真能让这组变强的牌） */
+  ukeKinds: number
+  /** 有效进张账面枚数 */
+  ukeTiles: number
+  /** 其中「一步就多出一副成品面子」的枚数 */
+  ukeMeldTiles: number
+  /** 这组牌自己贡献的向听单位（面子算 2、搭子/对子算 1） */
+  units: number
+  /** 策略角色：定海形 / 主力形 / 潜力形 / 替补形 */
+  role: string
+  /** 留牌优先级 1..4（1 最该留） */
+  priority: number
+  /** 角色对应的一句话提示 */
+  roleHint: string
+  /** 同家族同进张档的点位数量（含本条） */
+  variantCount: number
+  /** 被折叠掉的同档点位（万子数字串，如「4567、2344」） */
+  also: string
+}
+
+/** 图鉴按家族分组后的展示结构（由 LearnView 从 curriculum.shapes 聚合出来） */
+export interface ShapeGroupView {
+  family: string
+  name: string
+  items: ShapeGuideView[]
+  /** 该家族各点位的平均有效进张枚数 */
+  ukeAvg: number
+  /** 该家族最好的留牌优先级（1 最该留）与对应角色 */
+  priority: number
+  role: string
+  /** 折叠进来的点位总数（该家族在图鉴里占几条代表项 × 各条同档点位数） */
+  variants: number
+  /** 一组占几张牌 */
+  size: number
+  /** 同张数的家族里按平均进张的名次（1 最强） */
+  rankInSize: number
+  /** 同张数一共有几个家族 */
+  sizeCount: number
 }
 
 export interface VariantRoadmapView {
@@ -175,6 +267,8 @@ export interface CurriculumView {
   stats: LearnStatsView
   tenpaiStrategy: TenpaiStrategyView
   priorityRules: PriorityRuleView[]
+  /** 复合形角色实战讲解（与图鉴徽标同源） */
+  roleGuides: RoleGuideView[]
   shapes: ShapeGuideView[]
   shapeCase: ShapeCaseView
   planningLessons: StrategyView[]

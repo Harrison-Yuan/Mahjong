@@ -102,9 +102,51 @@ pub struct TenpaiStrategyStats {
     pub win_method: Vec<TenpaiBucket>,
     /// 各主番和牌者场均净收益
     pub fan_net: Vec<FanNetStat>,
+    /// 下叫后「账面等张 → 墙内真值」三口径实测（`calibration theory`）
+    pub wait_truth: WaitTruth,
     /// 核心结论（可直接用于教学卡片）
     pub conclusions: Vec<&'static str>,
     pub method_note: &'static str,
+}
+
+/// 下叫后的进张就是和牌张：账面剩余（4 − 自己已有）≠ 牌墙里真能摸到的枚数。
+///
+/// 数值来源：`examples/calibration.rs` 的 `theory` 段——12000 手随机发牌恰好听牌的手牌，
+/// 看不见的 95 张里只有 55 张在牌墙（对手暗手 40 张摸不到），所以墙内真值平均是账面的 0.58 倍。
+/// 三口径必须一起报：A 天真（把账面枚数全当在墙里）= 高估 21pt；
+/// B 期望（×0.58）= 与实测只差 1pt；C 真值（本局墙内实际枚数）= 应恰好等于实测。
+#[derive(Clone, Debug)]
+pub struct WaitTruth {
+    /// 抽样听牌手数（`calibration theory`）
+    pub sample_hands: u32,
+    /// 平均账面等张（`waits.remaining` 之和，= 4 − 自己手里已有）
+    pub avg_face: f32,
+    /// 其中真在牌墙里的平均枚数
+    pub avg_wall: f32,
+    /// 墙内 / 账面 系数（牌墙 55 / 看不见 95）
+    pub wall_factor: f32,
+    /// 实测自摸率 %
+    pub measured_pct: f32,
+    /// A 天真口径 %：把账面枚数全当在墙里
+    pub naive_pct: f32,
+    /// B 期望口径 %：账面枚数 × 系数
+    pub expected_pct: f32,
+    /// C 墙内真值口径 %：本局牌墙里实际存在的目标枚数
+    pub truth_pct: f32,
+    /// 按账面等张分档（天真 / 真值 / 实测）
+    pub buckets: Vec<WaitTruthBucket>,
+}
+
+#[derive(Clone, Debug)]
+pub struct WaitTruthBucket {
+    pub label: &'static str,
+    pub n: u64,
+    /// A 天真口径 %
+    pub naive_pct: f32,
+    /// C 墙内真值口径 %
+    pub truth_pct: f32,
+    /// 实测 %
+    pub measured_pct: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -155,6 +197,9 @@ pub struct PriorityRule {
     /// 操作建议，如 "优先保留" / "优先打出"
     pub action: &'static str,
     pub reason: &'static str,
+    /// 实战含义：这型牌在牌桌上到底值什么、什么局面下例外。与 reason（为什么排这个名次）分开写，
+    /// 学员做题时要看的是这一句。
+    pub play_meaning: &'static str,
     pub example: Vec<Tile>,
     pub example_note: &'static str,
 }
@@ -345,6 +390,17 @@ fn build_planned_curriculum(profile: &VariantProfile) -> Curriculum {
             category_net: Vec::new(),
             win_method: Vec::new(),
             fan_net: Vec::new(),
+            wait_truth: WaitTruth {
+                sample_hands: 0,
+                avg_face: 0.0,
+                avg_wall: 0.0,
+                wall_factor: 0.0,
+                measured_pct: 0.0,
+                naive_pct: 0.0,
+                expected_pct: 0.0,
+                truth_pct: 0.0,
+                buckets: Vec::new(),
+            },
             conclusions: Vec::new(),
             method_note: "该玩法统计数据待接入。",
         },
@@ -448,6 +504,10 @@ fn build_priority_rules() -> Vec<PriorityRule> {
             name: "完整面子（顺子 / 刻子）",
             action: "优先保留",
             reason: "手牌骨架。除大牌路线或防守需要外不拆；拆面子等于向听退步。",
+            play_meaning:
+                "实战含义：它已经把「4 块」里的一格填死了，剩下的张数只取决于还缺几块。\
+                 手里有 2 副面子 + 1 将，就是 1 向听级别的牌。例外只有两种：做清一色要把这副拆去凑同花色，\
+                 或者别人报听、这张正好是现物可以安全打出。",
             example: tiles(&[0, 1, 2]),
             example_note: "123 万一组成型",
         },
@@ -456,6 +516,10 @@ fn build_priority_rules() -> Vec<PriorityRule> {
             name: "两面搭子（如 45）",
             action: "优先保留",
             reason: "两种和牌张、理论最多 8 张，进张最多；同向听时优先于嵌张 / 边张。",
+            play_meaning:
+                "实战含义：听牌时是双面听，最多能等 8 张；愚形只听 4 张，胡牌率差一倍。\
+                 开局它也是最容易兑现的一块（摸 3 张里就有 1 张能用上）。\
+                 例外：手牌 4 块已经满、又已有将时，第二个两面属于可拆的余量，别为它拆复合形。",
             example: tiles(&[3, 4]),
             example_note: "45 万听 3 / 6 万",
         },
@@ -464,6 +528,11 @@ fn build_priority_rules() -> Vec<PriorityRule> {
             name: "中张四连形（如 2345）",
             action: "保留整体，切两端",
             reason: "灵活复合形：可切一端直接变成 234 / 345 面子，也可当作两个搭子（23 + 45）继续变化；不要拆中间张。",
+            play_meaning:
+                "实战含义：一张牌同时喂两块（3456 = 34 + 56），摸 2 或 7 时两块同时变好——这是图鉴里\
+                 唯一既涨整手受入（+4.24 枚）又降向听（−0.52 步）的形状。\
+                 同样算主力形，三四五六（28 枚、28 枚都能一步成面子）明显强于\
+                 一二三四（20 枚、0 枚一步成面子），靠中张的那份才算数。",
             example: tiles(&[1, 2, 3, 4]),
             example_note: "2345 万：切 2 留 345，切 5 留 234",
         },
@@ -472,6 +541,10 @@ fn build_priority_rules() -> Vec<PriorityRule> {
             name: "对子",
             action: "按需保留",
             reason: "可作将牌或碰成刻子；1 对最稳，2 对看双碰 / 七对，3 对以上根据路线取舍。块数已够时多余对子可拆。",
+            play_meaning:
+                "实战含义：一个对子＝「将来的将牌」+「碰成刻子的候选」双保险，别人打出来你还能碰。\
+                 手里必须留住一对做将，否则整手算不出向听；但第 3 对以后就不再增值，\
+                 只做七对 / 大对子路线时才继续留。碰牌要算番：捉鸡玩法里乱碰会丢自摸与门前清。",
             example: tiles(&[13, 13]),
             example_note: "55 筒",
         },
@@ -480,6 +553,9 @@ fn build_priority_rules() -> Vec<PriorityRule> {
             name: "嵌张搭子（如 35）",
             action: "次优保留",
             reason: "只有 1 种和牌张、理论 4 张，比两面少一半；没有更好搭子时才保留。",
+            play_meaning:
+                "实战含义：只听中间那一张，但它是「会升级的愚形」——摸到 2、4、6 任意一张都能变成两面\
+                 或成品面子，所以比边张值钱。听牌阶段就别留它了：嵌张听 4 张 vs 两面听 8 张。",
             example: tiles(&[2, 4]),
             example_note: "35 万只听 4 万",
         },
@@ -488,6 +564,9 @@ fn build_priority_rules() -> Vec<PriorityRule> {
             name: "边张搭子（12 / 89）",
             action: "优先拆",
             reason: "只有一种和牌张（4 张），且 1、9 侧灵活性最差；缺搭子时才留。",
+            play_meaning:
+                "实战含义：只听一张，而且升级方向是死的（12 只能等 3，摸 4 也救不回成两面）。\
+                 搭子过剩时先拆它；唯一例外是做一九相关的牌型，或已经听牌在等了。",
             example: tiles(&[0, 1]),
             example_note: "12 万只听 3 万",
         },
@@ -496,6 +575,11 @@ fn build_priority_rules() -> Vec<PriorityRule> {
             name: "中张孤张（3–7）",
             action: "其次打出",
             reason: "保留价值高于边张：更容易摸到相邻牌组成两面搭子；但相比成型搭子仍优先打。",
+            play_meaning:
+                "实战含义：它是下一个两面的胚胎——孤张 5 摸 3 / 4 / 6 / 7 都能开出好搭子，\
+                 孤张 1 只能摸 2、3。\
+                 但别把浮张当搭子数进块数里，块数要按引擎拆解结果数（多出来的算富余块）。\
+                 中张还有一个副作用：中期打出去容易放铳，防守时要往后排。",
             example: tiles(&[4]),
             example_note: "孤张 5 万",
         },
@@ -504,6 +588,10 @@ fn build_priority_rules() -> Vec<PriorityRule> {
             name: "边张孤张（1、9）",
             action: "最先打出",
             reason: "只能组成边张或嵌张，价值最低（除非做七对 / 大对子）。",
+            play_meaning:
+                "实战含义：成搭概率最低、成好搭概率近乎为零，开局先处理掉最划算。\
+                 例外三条：手里已有 7 对以上走大对子；这张已经出现过 3 张、留着绝对安全\
+                 （末盘当安全牌用）；或者刚摸到、先打别的保持手牌张数节奏。",
             example: tiles(&[8]),
             example_note: "孤张 9 万",
         },
@@ -727,6 +815,7 @@ fn build_tenpai_strategy_stats() -> TenpaiStrategyStats {
                 avg_net: 39.32,
             },
         ],
+        wait_truth: build_wait_truth(),
         conclusions: vec![
             "越早下叫越赚：≤8 张弃牌（约前 2 轮）下叫，和牌率 49.6%、场均 +15.5；拖到 27 张弃牌后才下叫只剩 25.4%、+3.2。",
             "高手局里慢的惩罚更重：起手 2 向听以内才是正收益区间（平均 +1.6 以上）；3 向听以上平均 -2.3 以下，先求防守控损，不要强追大牌。",
@@ -735,9 +824,45 @@ fn build_tenpai_strategy_stats() -> TenpaiStrategyStats {
             "下叫本身就是防守：听牌未和场均仅 -2.20（鸡分 +2.92 抵消大部分支出），未听牌为 -16.17，其中鸡分 -9.69 是最大失血点。",
             "高番听牌值得保留：单钓 / 七对 / 龙七对和牌者场均 +34.3 / +33.7 / +67.5，远高于平胡 +19.2；专家打法里单钓占全部和牌的 32.2%——碰杠成形后暗手剩一对，天然带出单钓口。",
             "自摸比点胡更值钱：自摸场均 +29.5，点胡 +16.8（自摸 +1 番且三家付分）；扩大可自摸的进张面本身就是收益。",
+            "下叫后的每一张有效进张都是和牌张：账面上「剩 4 张」平均只有 2.86 张真在牌墙里——看不见的 95 张里只有 55 张能被摸到（对手暗手里扣着的摸不到），墙内枚数要把账面 ×0.58 才是期望真值。",
+            "按账面枚数直接算自摸率会高估近 21 个百分点：账面上等 4 张天真算 70.3%、实际只有 48.2%；等 8 张 92.2% → 74.7%。×0.58 的期望口径 53.9% 与实测 53.0% 只差 0.9pt。",
         ],
         method_note:
             "10 万局四人专家口径 Bot 自对弈（40 万座位样本）：进张按全牌池计算、首巡报听、提速碰（该批统计采集于旧防守口径，默认 Bot 现已关闭防守权重，数值仅作量级参照）。统计首次下叫时的听牌张数 / 种类 / 巡目 / 是否有豆，以及和牌与净分构成；绝对值仅用于比较策略优劣。",
+    }
+}
+
+/// 下叫后三口径实测表（`calibration theory`，12000 手听牌）。
+fn build_wait_truth() -> WaitTruth {
+    let row = |label, n, naive_pct, truth_pct, measured_pct| WaitTruthBucket {
+        label,
+        n,
+        naive_pct,
+        truth_pct,
+        measured_pct,
+    };
+    WaitTruth {
+        sample_hands: 12_000,
+        avg_face: 4.95,
+        avg_wall: 2.86,
+        wall_factor: 0.58,
+        measured_pct: 52.98,
+        naive_pct: 73.96,
+        expected_pct: 53.92,
+        truth_pct: 52.87,
+        buckets: vec![
+            row("等 1 张", 36, 25.5, 17.0, 16.7),
+            row("等 2 张", 204, 44.8, 27.1, 31.9),
+            row("等 3 张", 2562, 59.4, 38.1, 37.2),
+            row("等 4 张", 5335, 70.3, 47.6, 48.2),
+            row("等 5 张", 65, 78.5, 55.2, 58.5),
+            row("等 6 张", 532, 84.5, 61.6, 59.6),
+            row("等 7 张", 792, 88.9, 68.7, 67.6),
+            row("等 8 张", 2073, 92.2, 73.7, 74.7),
+            row("等 9 张", 84, 94.5, 77.1, 72.6),
+            row("等 10 张", 66, 96.2, 81.9, 81.8),
+            row("等 11 张", 230, 97.4, 84.6, 82.6),
+        ],
     }
 }
 
@@ -1457,6 +1582,9 @@ fn build_basics() -> Vec<StrategyLesson> {
                 "数一数手上有几组搭子：少于 4 组时优先补搭子，多于 4 组时拆掉最差的搭子。",
                 "搭子质量排序：两面 > 嵌张 > 边张 > 单张；对子既可做将也可碰。",
                 "每打一张牌之前问自己：打完后是几个搭子？少了还是更好了？",
+                "块数（面子 + 搭子）上限是 4：第 5 块起不算进向听，只是「富余块」——它摸到了也不让你更接近听牌，所以拆牌先从富余块下手。",
+                "取舍顺序：先数块数满没满 → 再比块贡献（面子 2 分、搭子 1 分）→ 同贡献比进张 → 再同进张比点位（靠中张的留）。",
+                "反例提醒：进张多 ≠ 更快。整手实测里，含成品面子的 5 张复合形（如 11234）向听降了 0.87 步，进张却反比随机散牌少 14.7 枚——它已经把 4 块预算占满了。",
             ],
         },
         StrategyLesson {
@@ -1481,6 +1609,8 @@ fn build_basics() -> Vec<StrategyLesson> {
                 "两面听理论 8 张，嵌张/边张/双碰 4 张，单钓 3 张（未扣可见牌）。",
                 "同向听时优先选择进张更多的打法；不要只看“能不能听”，要看“听几张”。",
                 "保留 3–7 的中张搭子，它们更容易变成两面；1、2 与 8、9 的边搭价值最低。",
+                "但进张只在「块数没满」时才换得来速度：整手配对实测（40 万组）里，四连形是唯一既涨进张（+4.24 枚）又降向听（−0.52 步）的形状；三张的复合形进张再多（如 357 有 33 枚），向听也和随机三张持平。",
+                "所以先问“块数够不够”，再问“进张多不多”。块数够了还比进张，就会把已经成型的结构拆散。",
             ],
         },
     ]
@@ -1760,8 +1890,52 @@ mod tests {
         assert!(dan.avg_net > ping.avg_net);
         assert_eq!(ping.count, 61701);
 
-        // 结论非空
+        // 三口径：账面上「剩 N 张」不等于墙里真有 N 张；天真必须明显高估，期望与真值贴近实测
+        let wt = &t.wait_truth;
+        assert_eq!(wt.sample_hands, 12_000);
+        assert!(
+            (wt.wall_factor - wt.avg_wall / wt.avg_face).abs() < 0.01,
+            "系数 {} 应等于 墙内/账面 = {}",
+            wt.wall_factor,
+            wt.avg_wall / wt.avg_face
+        );
+        assert!(wt.naive_pct - wt.measured_pct > 20.0, "天真口径应高估 20pt 以上");
+        assert!(
+            (wt.expected_pct - wt.measured_pct).abs() < 1.5,
+            "期望口径 {} 应贴近实测 {}",
+            wt.expected_pct,
+            wt.measured_pct
+        );
+        assert!(
+            (wt.truth_pct - wt.measured_pct).abs() < 0.5,
+            "真值口径 {} 应几乎等于实测 {}",
+            wt.truth_pct,
+            wt.measured_pct
+        );
+        assert!(wt.buckets.len() >= 10);
+        let bucket_n: u64 = wt.buckets.iter().map(|b| b.n).sum();
+        assert!(
+            bucket_n <= wt.sample_hands as u64,
+            "分档样本 {bucket_n} 不应超过总样本 {}",
+            wt.sample_hands
+        );
+        for b in &wt.buckets {
+            assert!(b.naive_pct > b.truth_pct, "{} 天真口径必须高于墙内真值", b.label);
+            assert!(
+                (b.measured_pct - b.truth_pct).abs() < 5.0,
+                "{} 真值 {} 应贴近实测 {}",
+                b.label,
+                b.truth_pct,
+                b.measured_pct
+            );
+        }
+
+        // 结论非空，且必须把「账面 ×0.58」这条规律讲出来（不能只留数据）
         assert!(t.conclusions.len() >= 6);
+        assert!(
+            t.conclusions.iter().any(|c| c.contains("×0.58")),
+            "听牌结论缺 0.58 系数"
+        );
         let planning = &c.planning_lessons;
         assert!(planning.len() >= 3);
         assert!(planning.iter().all(|p| !p.points.is_empty()));
@@ -1798,6 +1972,12 @@ mod tests {
         for (i, r) in c.priority_rules.iter().enumerate() {
             assert_eq!(r.rank as usize, i + 1);
             assert!(!r.reason.is_empty() && !r.action.is_empty());
+            assert!(
+                r.play_meaning.contains("实战含义") && r.play_meaning.len() > 30,
+                "#{} {} 缺实战含义",
+                r.rank,
+                r.name
+            );
         }
 
         let case = &c.shape_case;

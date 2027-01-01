@@ -180,9 +180,10 @@ onMounted(() => {
       <p class="method-note">
         <b>怎么选</b>：<template v-if="isMultiDiscard">搭子过剩时向听和进张都看不出差别，得先把牌拆成块——
         胡牌只要 4 面子 + 1 将共 5 块，多出来的那块就是富余块，先打它涉及的牌；
-        两块一样差时比谁的重叠等张更多、谁还留着两头等的弹性。本题 {{ discardTrace }}。</template
+        两块一样差时比谁的重叠等张更多、谁还留着两头等的弹性。这就是「进张多 ≠ 更快」：块数满后，多出来的进张不再降向听。本题 {{ discardTrace }}。</template
         ><template v-else>逐张试打，打完变慢的直接淘汰 → 剩下的一样快时比能摸的牌谁更多 →
-        还并列就比留下的搭子质量，拆掉最差的愚形（边张 < 嵌张 < 对子搭 < 两面）。本题
+        还并列就比留下的搭子质量，拆掉最差的愚形（边张 < 嵌张 < 对子搭 < 两面）。
+        但先记一条：块数（面子 + 搭子）满 4 块后，多出来的进张不再降向听——进张多 ≠ 更快，先数块数再比进张。本题
         {{ discardTrace }}。</template>
       </p>
       <div v-if="isMultiDiscard && discardFeedback.blockPlan.length" class="block-plan">
@@ -213,7 +214,7 @@ onMounted(() => {
         </label>
         <div class="fold-body">
           <div v-if="discardFeedback.shapeNotes.length" class="shape-notes">
-            <span class="shape-notes-title">手上的复合形（别拆中间张）</span>
+            <span class="shape-notes-title">手上的复合形（【角色｜口诀】+ 拆法）：先看块数满没满，再比进张</span>
             <p v-for="(n, ni) in discardFeedback.shapeNotes" :key="`dshape-${ni}`">{{ n }}</p>
           </div>
           <div class="table-wrap">
@@ -377,6 +378,10 @@ onMounted(() => {
           </span>
         </span>
       </div>
+      <p class="route-note">
+        注意：这里是账面枚数（4 − 自己已有），对手暗手里扣着的摸不到——墙里真值平均只有账面 ×0.58。
+        估算自摸率时先把账面枚数打 0.58 折（详见「系统教学 → 听牌」的三口径实测）。
+      </p>
     </div>
 
     <!-- 算番门槛：番种明细与门槛结论 -->

@@ -117,6 +117,31 @@ pub struct FanNetView {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WaitTruthBucketView {
+    pub label: String,
+    pub n: u64,
+    pub naive_pct: f32,
+    pub truth_pct: f32,
+    pub measured_pct: f32,
+}
+
+/// 下叫后「账面等张 → 墙内真值」三口径实测
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitTruthView {
+    pub sample_hands: u32,
+    pub avg_face: f32,
+    pub avg_wall: f32,
+    pub wall_factor: f32,
+    pub measured_pct: f32,
+    pub naive_pct: f32,
+    pub expected_pct: f32,
+    pub truth_pct: f32,
+    pub buckets: Vec<WaitTruthBucketView>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TenpaiStrategyView {
     pub sample_hands: u32,
     pub sample_seats: u32,
@@ -128,6 +153,7 @@ pub struct TenpaiStrategyView {
     pub category_net: Vec<CategoryNetView>,
     pub win_method: Vec<TenpaiBucketView>,
     pub fan_net: Vec<FanNetView>,
+    pub wait_truth: WaitTruthView,
     pub conclusions: Vec<String>,
     pub method_note: String,
 }
@@ -139,8 +165,34 @@ pub struct PriorityRuleView {
     pub name: String,
     pub action: String,
     pub reason: String,
+    /// 实战含义：这型牌在牌桌上到底值什么、什么局面下例外
+    pub play_meaning: String,
     pub example: Vec<TileView>,
     pub example_note: String,
+}
+
+/// 复合形四个角色（定海 / 主力 / 潜力 / 替补）的实战讲解。
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleGuideView {
+    /// Anchor / Core / Flex / Reserve
+    pub role: String,
+    /// 定海形 / 主力形 / 潜力形 / 替补形
+    pub name: String,
+    /// 留牌优先级 1..4（1 最该留）
+    pub priority: u8,
+    /// 引擎判据
+    pub measure: String,
+    /// 实战含义
+    pub meaning: String,
+    /// 什么时候动它、从哪儿拆起
+    pub when_to_break: String,
+    /// 学员最常犯的错
+    pub pitfall: String,
+    /// 做题时的一句口令
+    pub cue: String,
+    /// 代表牌型（万子）
+    pub anchors: Vec<Vec<TileView>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -171,6 +223,26 @@ pub struct ShapeGuideView {
     pub family_name: String,
     pub ranks: Vec<TileView>,
     pub note: String,
+    /// 随机起手 13 张出现该形状的概率（%），实测；无实测数据为 null
+    pub occurrence_pct: Option<f64>,
+    /// 有效进张牌种数（1..9 逐张试，只数真能让这组变强的）
+    pub uke_kinds: u8,
+    /// 有效进张账面枚数
+    pub uke_tiles: u8,
+    /// 其中「一步就多出一副成品面子」的枚数
+    pub uke_meld_tiles: u8,
+    /// 这组牌自己贡献的向听单位（面子算 2、搭子/对子算 1）
+    pub units: u8,
+    /// 策略角色：定海形 / 主力形 / 潜力形 / 替补形
+    pub role: String,
+    /// 留牌优先级 1..4（1 最该留）
+    pub priority: u8,
+    /// 角色对应的一句话提示
+    pub role_hint: String,
+    /// 同家族同进张档的点位数量（图鉴折叠，含本条）
+    pub variant_count: u8,
+    /// 被折叠掉的同档点位（万子数字串，如「4567、2344」）
+    pub also: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -213,6 +285,8 @@ pub struct CurriculumView {
     pub stats: LearnStatsView,
     pub tenpai_strategy: TenpaiStrategyView,
     pub priority_rules: Vec<PriorityRuleView>,
+    /// 复合形四个角色的实战讲解（与图鉴的角色徽标同源）
+    pub role_guides: Vec<RoleGuideView>,
     pub shapes: Vec<ShapeGuideView>,
     pub shape_case: ShapeCaseView,
     pub planning_lessons: Vec<StrategyView>,
@@ -354,6 +428,29 @@ pub fn get_curriculum() -> CurriculumView {
                     avg_net: f.avg_net,
                 })
                 .collect(),
+            wait_truth: WaitTruthView {
+                sample_hands: c.tenpai_strategy.wait_truth.sample_hands,
+                avg_face: c.tenpai_strategy.wait_truth.avg_face,
+                avg_wall: c.tenpai_strategy.wait_truth.avg_wall,
+                wall_factor: c.tenpai_strategy.wait_truth.wall_factor,
+                measured_pct: c.tenpai_strategy.wait_truth.measured_pct,
+                naive_pct: c.tenpai_strategy.wait_truth.naive_pct,
+                expected_pct: c.tenpai_strategy.wait_truth.expected_pct,
+                truth_pct: c.tenpai_strategy.wait_truth.truth_pct,
+                buckets: c
+                    .tenpai_strategy
+                    .wait_truth
+                    .buckets
+                    .iter()
+                    .map(|b| WaitTruthBucketView {
+                        label: b.label.to_string(),
+                        n: b.n,
+                        naive_pct: b.naive_pct,
+                        truth_pct: b.truth_pct,
+                        measured_pct: b.measured_pct,
+                    })
+                    .collect(),
+            },
             conclusions: c
                 .tenpai_strategy
                 .conclusions
@@ -370,8 +467,32 @@ pub fn get_curriculum() -> CurriculumView {
                 name: r.name.to_string(),
                 action: r.action.to_string(),
                 reason: r.reason.to_string(),
+                play_meaning: r.play_meaning.to_string(),
                 example: tile_views(&r.example),
                 example_note: r.example_note.to_string(),
+            })
+            .collect(),
+        role_guides: mahjong_core::shape::role_guides()
+            .into_iter()
+            .map(|g| RoleGuideView {
+                role: format!("{:?}", g.role),
+                name: g.role.name().to_string(),
+                priority: g.role.priority(),
+                measure: g.measure.to_string(),
+                meaning: g.meaning.to_string(),
+                when_to_break: g.when_to_break.to_string(),
+                pitfall: g.pitfall.to_string(),
+                cue: g.cue.to_string(),
+                anchors: g
+                    .anchors
+                    .iter()
+                    .map(|ranks| {
+                        ranks
+                            .iter()
+                            .map(|&r| tile_view(Tile::from_suited(0, r)))
+                            .collect()
+                    })
+                    .collect(),
             })
             .collect(),
         shapes: mahjong_core::shape::catalog()
@@ -385,6 +506,16 @@ pub fn get_curriculum() -> CurriculumView {
                     .map(|&r| tile_view(Tile::from_suited(g.suit, r)))
                     .collect(),
                 note: g.note,
+                occurrence_pct: g.occurrence_pct,
+                uke_kinds: g.uke.kinds,
+                uke_tiles: g.uke.tiles,
+                uke_meld_tiles: g.uke.meld_tiles,
+                units: g.units,
+                role: g.role.name().to_string(),
+                priority: g.role.priority(),
+                role_hint: g.role.hint().to_string(),
+                variant_count: g.variant_count,
+                also: g.also,
             })
             .collect(),
         shape_case: ShapeCaseView {

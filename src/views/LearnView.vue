@@ -4,7 +4,7 @@ import {
   getCurriculum,
   type CurriculumView,
   type DrillKindKey,
-  type ShapeGuideView,
+  type ShapeGroupView,
   type TermView,
 } from '../api'
 import { useDrillProgress } from '../composables/useDrillProgress'
@@ -77,13 +77,49 @@ const termGroups = computed<Array<{ category: string; terms: TermView[] }>>(() =
     .sort((a, b) => order(a.category) - order(b.category))
 })
 
-const shapeGroups = computed<Array<{ family: string; name: string; items: ShapeGuideView[] }>>(() => {
-  const map = new Map<string, { family: string; name: string; items: ShapeGuideView[] }>()
+// 分组结构见 api/learn.ts 的 ShapeGroupView：除了按家族聚合，还带上「同张数内谁进张更多」的名次
+const shapeGroups = computed<ShapeGroupView[]>(() => {
+  const map = new Map<string, ShapeGroupView>()
   for (const s of curriculum.value?.shapes ?? []) {
-    if (!map.has(s.family)) map.set(s.family, { family: s.family, name: s.familyName, items: [] })
+    if (!map.has(s.family)) {
+      map.set(s.family, {
+        family: s.family,
+        name: s.familyName,
+        items: [],
+        ukeAvg: 0,
+        priority: 9,
+        role: s.role,
+        variants: 0,
+        size: s.ranks.length,
+        rankInSize: 0,
+        sizeCount: 0,
+      })
+    }
     map.get(s.family)!.items.push(s)
   }
-  return Array.from(map.values())
+  const groups = Array.from(map.values())
+  for (const g of groups) {
+    // 组内：出现概率降序 → 留牌优先级升序 → 有效进张降序（与引擎 catalog 同口径）
+    g.items.sort(
+      (a, b) =>
+        (b.occurrencePct ?? -1) - (a.occurrencePct ?? -1) ||
+        a.priority - b.priority ||
+        b.ukeTiles - a.ukeTiles
+    )
+    g.ukeAvg = g.items.reduce((sum, s) => sum + s.ukeTiles, 0) / g.items.length
+    g.variants = g.items.reduce((sum, s) => sum + s.variantCount, 0)
+    g.priority = Math.min(...g.items.map((s) => s.priority))
+    g.role = g.items.reduce((best, s) => (s.priority < best.priority ? s : best)).role
+  }
+  // 同张数之间才可比（5 张的形状当然比 3 张的进张多，跨档排名没有意义）
+  for (const g of groups) {
+    const peers = groups.filter((p) => p.size === g.size).sort((a, b) => b.ukeAvg - a.ukeAvg)
+    g.rankInSize = peers.indexOf(g) + 1
+    g.sizeCount = peers.length
+  }
+  // 组间：引擎图鉴已按实测出现概率降序，这里保持同口径（无实测数据的组垫底）
+  const top = (g: ShapeGroupView) => Math.max(...g.items.map((s) => s.occurrencePct ?? -1), -1)
+  return groups.sort((a, b) => top(b) - top(a))
 })
 
 async function load() {
@@ -205,6 +241,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <LearnDecisionChapter
         v-else-if="chapter === 'decision'"
         :priority-rules="curriculum.priorityRules"
+        :role-guides="curriculum.roleGuides"
         :shape-case="curriculum.shapeCase"
         :shape-groups="shapeGroups"
         :mastered="progress.isMastered('discard')"

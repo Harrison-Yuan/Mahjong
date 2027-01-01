@@ -59,6 +59,151 @@ impl ShapeFamily {
     }
 }
 
+/// 复合形的策略角色：图鉴的「推荐标识」与拆牌次序都按它走。
+///
+/// 判据只用两个**精确枚举量**（`ShapeGuide.units` 与 `ShapeGuide.uke`），阈值来自实测分布：
+/// - 3 张形状的进张档位只有 13 / 17 / 21 / 25 / 29 / 33 枚几档（`calibration uke`），
+///   21 枚以上是「中张两面/双嵌」，17 枚以下是边张点位 → 潜力形门槛取 20；
+/// - 4~5 张能拆出 2 块的形状档位是 8 / 10 / 12 / 15 / 16 / 20 / 24 / 28 枚，
+///   16 枚起才有「同一张牌同时喂两块」的重叠弹性 → 主力形门槛取 16。
+/// 排序含义（留牌次序）：定海形 > 主力形 > 潜力形 > 替补形；同角色内比 `uke.tiles`，再比点位中张。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShapeRole {
+    /// 已经白送一副成品面子 + 额外一块，拆掉它直接向听倒退
+    Anchor,
+    /// 一次拆出两块且进张宽（≥16 枚），是手牌的主要弹性来源
+    Core,
+    /// 只占一块，但进张 ≥20 枚；块数没满时是最好的「开新块」料，满了就是可拆的余量
+    Flex,
+    /// 一块或窄进张（边张点位、双对子等），搭子过剩时优先从这里拆
+    Reserve,
+}
+
+impl ShapeRole {
+    pub fn name(self) -> &'static str {
+        match self {
+            ShapeRole::Anchor => "定海形",
+            ShapeRole::Core => "主力形",
+            ShapeRole::Flex => "潜力形",
+            ShapeRole::Reserve => "替补形",
+        }
+    }
+
+    /// 留牌优先级，1 最高
+    pub fn priority(self) -> u8 {
+        match self {
+            ShapeRole::Anchor => 1,
+            ShapeRole::Core => 2,
+            ShapeRole::Flex => 3,
+            ShapeRole::Reserve => 4,
+        }
+    }
+
+    /// 一句话取舍提示（图鉴卡片直接用）
+    pub fn hint(self) -> &'static str {
+        match self {
+            ShapeRole::Anchor => "已含成品面子，别拆",
+            ShapeRole::Core => "两块兼宽进张，优先留",
+            ShapeRole::Flex => "块数没满才留，满了先拆",
+            ShapeRole::Reserve => "搭子过剩时先拆它",
+        }
+    }
+}
+
+/// 一个角色的实战讲解（图鉴「角色速查」与章节教学共用同一份，避免页面自己编说法）。
+///
+/// 里面出现的每个数字都有出处：局部枚数来自 `shape_uke` 的精确枚举，
+/// 整手 Δ受入 / Δ向听 来自 `examples/calibration.rs` 的 `uke` 模式（40 万组同种子配对，
+/// 对照组是同样张数的随机万门牌）。`anchors` 会被测试逐条校验角色归属，
+/// 所以文案不会和引擎判定悄悄漂移。
+#[derive(Clone, Debug)]
+pub struct RoleGuide {
+    pub role: ShapeRole,
+    /// 引擎判据（怎么被归到这个角色的）
+    pub measure: &'static str,
+    /// 实战含义：这组牌现在值多少、什么时候兑现
+    pub meaning: &'static str,
+    /// 什么时候动它、从哪儿拆起
+    pub when_to_break: &'static str,
+    /// 学员最常犯的错
+    pub pitfall: &'static str,
+    /// 做题时脑子里的一句口令
+    pub cue: &'static str,
+    /// 代表牌型（万子点数），测试保证它们确实落在本角色
+    pub anchors: Vec<Vec<u8>>,
+}
+
+/// 四个角色的实战讲解，按留牌优先级 1..4 排序。
+pub fn role_guides() -> Vec<RoleGuide> {
+    let g = |role: ShapeRole,
+             measure: &'static str,
+             meaning: &'static str,
+             when_to_break: &'static str,
+             pitfall: &'static str,
+             cue: &'static str,
+             anchors: &[&[u8]]| RoleGuide {
+        role,
+        measure,
+        meaning,
+        when_to_break,
+        pitfall,
+        cue,
+        anchors: anchors.iter().map(|a| a.to_vec()).collect(),
+    };
+    vec![
+        g(
+            ShapeRole::Anchor,
+            "块贡献 ≥3：已含一副成品面子，还多带一块",
+            "实战含义：「面子」这一格已经被它填掉了。整手实测比同样几张随机牌少 0.66~0.77 步向听，\
+             是图鉴里唯一能直接缩短距离的形状。它值钱在「已经少一步」，不在「还能摸多少」。",
+            "成品面子别动，要挪只能挪挂在旁边那张（12345 的 1 或 5、11234 多余的对子）；\
+             而且只在另一处能立刻开出新块、块数又没满到 4 的时候才值得动。",
+            "看到它进张只有 10~23 枚就当弱形拆掉。它整手受入确实低于随机散牌（30.3 / 36.1 枚 vs 42.4 枚），\
+             那是因为「面子+搭子」4 块预算已经用满，多出来的进张换不来向听——不是这块牌差。",
+            "先占住，别拆",
+            &[&[1, 2, 3, 4, 5], &[3, 4, 5, 6, 7], &[1, 1, 2, 3, 4], &[1, 2, 3, 4, 4]],
+        ),
+        g(
+            ShapeRole::Core,
+            "一次拆出 2 块，且有效进张 ≥16 枚",
+            "实战含义：手牌的主要弹性来源。它常让一张牌同时喂两块（3456 = 34 + 56，摸 2 或 7 两块同时变好），\
+             所以切任何一端都不亏。四连形是图鉴里唯一既涨整手受入（+4.24 枚）又降向听（−0.52 步）的家族。",
+            "整组不拆，只切两端：1234 切 1 留 234 直接成面子，切 4 留 123 也一样；\
+             摸进 5 就变成 345 面子 + 45 两面，等于白赚一块。",
+            "拆中间张（1234 拆 2 或 3）会同时打断两块，向听立刻倒退。\
+             另外主力形内部分两档：三四五六 28 枚、且 28 枚全都能一步成面子；\
+             一二三四 只有 20 枚、0 枚能一步成面子——同角色不等于同强度，靠中张的才是真的好。",
+            "保整体，切两端",
+            &[&[3, 4, 5, 6], &[1, 2, 3, 4], &[2, 3, 4, 4], &[3, 4, 5, 5], &[3, 4, 4, 5]],
+        ),
+        g(
+            ShapeRole::Flex,
+            "只占 1 块，但有效进张 ≥20 枚",
+            "实战含义：现在只算一块，可摸一张就能开出第二块（357 摸 4 / 6 直接成顺子，摸 2 变两面 + 嵌张）。\
+             图鉴里进张最宽的三张形状全在这一档：357 有 33 枚，356 / 346 / 246 各 29 枚。",
+            "块数没满（面子 + 搭子 <4）时优先留它补块；一旦块数已满，它就是先拆的对象——\
+             整手实测这一档的向听根本不降（+0.017 步，与三张随机牌持平）。\
+             拆的时候切靠边的那张，把中张留下继续开新块。",
+            "把「进张多」当成「更快」。潜力形只占一块，块数满不满决定它是宝是草：\
+             没满时它是最好的开块料，满了它就是账面好看。别拿它的 33 枚去跟别人的成品面子比。",
+            "没满才留，满了先拆",
+            &[&[3, 5, 7], &[3, 5, 6], &[2, 4, 5], &[1, 3, 4], &[1, 3, 5]],
+        ),
+        g(
+            ShapeRole::Reserve,
+            "只占 1 块且进张 <20 枚，或 2 块但进张 <16 枚",
+            "实战含义：账面有搭子，实际等张窄。边张点位 112 只有 13 枚、223 也只有 17 枚；\
+             双对子看着有两对，整手受入反而比随机散牌低 16.66 枚，向听只换来 0.325 步。",
+            "搭子过剩（>4 块）时从这里拆起：先拆边张点位（112 / 122 / 889 / 899），\
+             再拆双对子里不做将的那一对，最后才动嵌张。做七对 / 大对子路线时整体例外。",
+            "先拆潜力形再拆替补形。替补形进张窄一半、块贡献也不更高，拆牌顺序应该反过来；\
+             另一个坑是把双对子当「两个对子很值钱」一直留着，它不换向听，只占预算。",
+            "过剩时先拆它",
+            &[&[1, 1, 2], &[2, 2, 3], &[2, 2, 3, 3], &[1, 1, 2, 2], &[1, 1, 1, 2]],
+        ),
+    ]
+}
+
 /// 一条复合形策略说明。
 #[derive(Clone, Debug)]
 pub struct ShapeGuide {
@@ -69,10 +214,142 @@ pub struct ShapeGuide {
     /// 花色序号 0=万 1=筒 2=条
     pub suit: u8,
     pub note: String,
+    /// 随机起手 13 张里出现**这一个形状**的概率（%）；表里没有的结构为 `None`（不猜数）。
+    /// 图鉴按它从多到少排序，见 `SHAPE_OCCURRENCE`。
+    pub occurrence_pct: Option<f64>,
+    /// 这组牌自己的有效进张（枚举精确值），用来标出谁进张多、谁只是账面好看。
+    pub uke: ShapeUke,
+    /// 这组牌自己贡献的向听单位（面子算 2、搭子/对子算 1），即「现在值几块」。
+    pub units: u8,
+    /// 策略角色（推荐标识）与留牌优先级 1..4。
+    pub role: ShapeRole,
+    /// 图鉴折叠：与本条「同家族且进张数值完全相同」的点位数（含本条），最少 1。
+    /// 折叠判据只用进张三元组 + units，不用概率——概率按结构本来就相同（见 §3.5）。
+    pub variant_count: u8,
+    /// 被折叠掉的同档点位（万子展示，如「四五六七」），空串表示没有同档点位。
+    pub also: String,
+}
+
+/// 随机起手里单个形状的出现概率（%），按「重复结构」存表。
+///
+/// 来源：`examples/calibration.rs` 的 `shape` 段——200 万手随机起手实测
+/// （`cargo run --release -p mahjong-core --example calibration -- 2000000 shape`）。
+/// 出现概率只取决于「要几种点数、各要几张」，与具体点位无关（`134` 与 `679` 同概率、
+/// `223` 与 `556` 同概率），实测同结构各点位极差 ≤0.1pt，所以一张结构表就够，
+/// 不需要给每个点位单独写数。键是 `shape_profile` 的降序结果。
+const SHAPE_OCCURRENCE: &[(&[u8], f64)] = &[
+    (&[1, 1, 1], 16.76),         // 三种点数各一张：134 / 124 / 135 …
+    (&[2, 1], 7.53),             // 一对 + 一张：112 / 223 …
+    (&[1, 1, 1, 1], 5.95),       // 四种点数各一张：1234 四连形
+    (&[2, 1, 1], 2.60),          // 一对 + 两张：3445 中膨形、2234 对子+搭子
+    (&[1, 1, 1, 1, 1], 1.93),    // 五连形：12345
+    (&[2, 2], 1.13),             // 双对子：2233 / 2244
+    (&[2, 1, 1, 1], 0.83),       // 面子+对子/搭子：11234 / 12344
+    (&[3, 1], 0.52),             // 刻子挂邻张：1112 / 2223
+];
+
+/// 形状的点表 → 重复结构（降序）：`134` → `[1,1,1]`、`223` → `[2,1]`、`2223` → `[3,1]`。
+pub fn shape_profile(ranks: &[u8]) -> Vec<u8> {
+    let mut need = [0u8; 10];
+    for &r in ranks {
+        need[r as usize] += 1;
+    }
+    let mut p: Vec<u8> = need[1..].iter().copied().filter(|&n| n > 0).collect();
+    p.sort_unstable();
+    p.reverse();
+    p
+}
+
+/// 该形状在随机起手里的出现概率（%）；结构不在实测表里时返回 `None`。
+pub fn occurrence_pct(ranks: &[u8]) -> Option<f64> {
+    let p = shape_profile(ranks);
+    SHAPE_OCCURRENCE
+        .iter()
+        .find(|(key, _)| *key == p.as_slice())
+        .map(|(_, v)| *v)
 }
 
 fn rank_label(suit: u8, rank: u8) -> String {
     Tile::from_suited(suit, rank).label()
+}
+
+/// 一个复合形自己的「受入」——摸进哪些牌真的让这组牌变强。
+///
+/// 口径与教学文案用的是同一把尺（`shanten::plan_blocks` 的保留块质量分：
+/// 面子 6 / 两面 4 / 对子搭 3 / 嵌张 2 / 边张 1）。判据是**枚举出来的精确值**，
+/// 不是抽样估计：把 1..9 每一张都试一遍，只有让「块数或块质量真的变好」的牌才算数，
+/// 所以它比说明里的「理论剩」更严——账面等 4 张，摸进来只是多个死搭子的，这里不计。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShapeUke {
+    /// 有效进张的牌种数
+    pub kinds: u8,
+    /// 有效进张的账面枚数（已扣除手里已有的牌）
+    pub tiles: u8,
+    /// 其中「摸进就直接多出一副成品面子」的枚数——最快能兑现的一部分
+    pub meld_tiles: u8,
+}
+
+/// 枚举该形状的有效进张。`ranks` 是同一花色的点数（可重复）。
+pub fn shape_uke(suit: u8, ranks: &[u8]) -> ShapeUke {
+    let tiles: Vec<Tile> = ranks.iter().map(|&r| Tile::from_suited(suit, r)).collect();
+    let base_counts = TileCounts::of(&tiles);
+    let base = shanten::plan_blocks(&base_counts, 0);
+    let is_meld = |b: &shanten::Block| b.kind == "顺子" || b.kind == "刻子";
+    let base_melds = base.blocks.iter().filter(|b| b.kept && is_meld(b)).count();
+
+    let mut kinds = 0u8;
+    let mut sum = 0u8;
+    let mut meld_sum = 0u8;
+    for r in 1..=9u8 {
+        let t = Tile::from_suited(suit, r);
+        let spare = 4u8.saturating_sub(base_counts.count(t));
+        if spare == 0 {
+            continue;
+        }
+        let mut c = base_counts.clone();
+        c.add(t);
+        let plan = shanten::plan_blocks(&c, 0);
+        // 变强 = 块数变多（向听贡献上升）或同块数下保留块质量变高
+        if plan.units <= base.units && plan.quality <= base.quality {
+            continue;
+        }
+        kinds += 1;
+        sum += spare;
+        if plan.blocks.iter().filter(|b| b.kept && is_meld(b)).count() > base_melds {
+            meld_sum += spare;
+        }
+    }
+    ShapeUke {
+        kinds,
+        tiles: sum,
+        meld_tiles: meld_sum,
+    }
+}
+
+/// 这组牌自己贡献的向听单位：面子算 2、搭子/对子算 1（`plan_blocks` 的保留块口径）。
+pub fn shape_units(suit: u8, ranks: &[u8]) -> u8 {
+    let tiles: Vec<Tile> = ranks.iter().map(|&r| Tile::from_suited(suit, r)).collect();
+    shanten::plan_blocks(&TileCounts::of(&tiles), 0).units
+}
+
+/// 该形状的策略角色：先看「现在值几块」，再看「还能长出多少」。
+/// 阈值来源见 `ShapeRole` 的文档注释（全部可在 `calibration uke` 里复现）。
+pub fn shape_role(units: u8, uke: &ShapeUke) -> ShapeRole {
+    if units >= 3 {
+        return ShapeRole::Anchor;
+    }
+    if units >= 2 {
+        return if uke.tiles >= 16 {
+            ShapeRole::Core
+        } else {
+            ShapeRole::Reserve
+        };
+    }
+    if uke.tiles >= 20 {
+        ShapeRole::Flex
+    } else {
+        ShapeRole::Reserve
+    }
 }
 
 fn ranks_text(suit: u8, ranks: &[u8]) -> String {
@@ -1002,12 +1279,20 @@ pub fn analyze_shape(suit: u8, ranks: &[u8], suit_counts: &[u8; 9]) -> Option<Sh
             note_generic(suit, &sorted, suit_counts, families)?
         }
     };
+    let uke = shape_uke(suit, &sorted);
+    let units = shape_units(suit, &sorted);
     Some(ShapeGuide {
         family: families,
         name: families.name().to_string(),
-        ranks: sorted,
+        ranks: sorted.clone(),
         suit,
         note,
+        occurrence_pct: occurrence_pct(&sorted),
+        uke,
+        units,
+        role: shape_role(units, &uke),
+        variant_count: 1,
+        also: String::new(),
     })
 }
 
@@ -1088,8 +1373,9 @@ pub fn detect_hand_shapes(tiles: &[Tile]) -> Vec<ShapeGuide> {
 // 复合形图鉴（用于教学展示/测试完整性）
 // ---------------------------------------------------------------------------
 
-/// 生成标准复合形图鉴（以万子展示），覆盖所有常见复合形家族。
-pub fn catalog() -> Vec<ShapeGuide> {
+/// 生成全部复合形（以万子展示），覆盖所有常见复合形家族，**每个点位一条、不折叠**。
+/// 图鉴本体用 `catalog()`；这份留给她人做覆盖性自检。
+pub fn catalog_all() -> Vec<ShapeGuide> {
     let suit = 0u8;
     let mut out = Vec::new();
     let mut push = |ranks: Vec<u8>| {
@@ -1159,6 +1445,58 @@ pub fn catalog() -> Vec<ShapeGuide> {
             push(v);
         }
     }
+    out
+}
+
+/// 两条说明是否「同一档」：家族相同，且块贡献与有效进张三个数全部相同。
+/// 这样的点位对学员是重复内容——拆法、等张、进张枚数一模一样，只是整体平移或镜像。
+/// 注意折叠键里**不含出现概率**：同结构本来就同概率（§3.5 实测极差 ≤0.1pt），
+/// 概率不区分点位，但进张必须区分点位，所以按进张折叠刚好。
+fn same_class(a: &ShapeGuide, b: &ShapeGuide) -> bool {
+    a.family == b.family && a.units == b.units && a.uke == b.uke
+}
+
+fn centrality_sum(ranks: &[u8]) -> i32 {
+    ranks.iter().map(|&r| centrality(r)).sum()
+}
+
+/// 复合形图鉴：`catalog_all()` 折叠同档点位后的结果。
+/// 顺序：出现概率降序（§3.5 实测）→ 留牌优先级升序（`ShapeRole`）→ 进张枚数降序。
+pub fn catalog() -> Vec<ShapeGuide> {
+    let mut groups: Vec<Vec<ShapeGuide>> = Vec::new();
+    for g in catalog_all() {
+        match groups.iter_mut().find(|grp| same_class(&grp[0], &g)) {
+            Some(grp) => grp.push(g),
+            None => groups.push(vec![g]),
+        }
+    }
+    let mut out: Vec<ShapeGuide> = groups
+        .into_iter()
+        .map(|mut grp| {
+            // 代表项取最靠中张的点位（同分则保持生成顺序），其余写进 also
+            grp.sort_by(|a, b| centrality_sum(&b.ranks).cmp(&centrality_sum(&a.ranks)));
+            let mut rep = grp.remove(0);
+            rep.variant_count = (grp.len() + 1) as u8;
+            rep.also = grp
+                .iter()
+                .map(|g| {
+                    g.ranks
+                        .iter()
+                        .map(|r| r.to_string())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("、");
+            rep
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.occurrence_pct
+            .partial_cmp(&a.occurrence_pct)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.role.priority().cmp(&b.role.priority()))
+            .then_with(|| b.uke.tiles.cmp(&a.uke.tiles))
+    });
     out
 }
 
@@ -1289,7 +1627,8 @@ mod tests {
 
     #[test]
     fn catalog_covers_all_declared_families() {
-        let cat = catalog();
+        // 覆盖性看未折叠的那份（折叠是展示层的去重，不能拿它证明覆盖面）
+        let cat = catalog_all();
         for fam in [
             ShapeFamily::TwoSidedCompound,
             ShapeFamily::GapOneCompound,
@@ -1319,6 +1658,255 @@ mod tests {
         for x in 1..=5u8 {
             let f = vec![x, x + 1, x + 2, x + 3, x + 4];
             assert!(cat.iter().any(|g| g.ranks == f), "缺少五连形 {:?}", f);
+        }
+    }
+
+    #[test]
+    fn shape_profile_only_cares_about_repeat_structure() {
+        assert_eq!(shape_profile(&[1, 3, 4]), vec![1, 1, 1]);
+        assert_eq!(shape_profile(&[6, 9, 8]), vec![1, 1, 1]);
+        assert_eq!(shape_profile(&[2, 2, 3]), vec![2, 1]);
+        assert_eq!(shape_profile(&[1, 1, 1, 2]), vec![3, 1]);
+        assert_eq!(shape_profile(&[1, 2, 3, 4, 5]), vec![1, 1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn occurrence_pct_is_position_independent_and_refuses_unknown_structures() {
+        // 同结构不同点位共用一个实测数
+        assert_eq!(occurrence_pct(&[1, 3, 4]), Some(16.76));
+        assert_eq!(occurrence_pct(&[6, 8, 9]), Some(16.76));
+        assert_eq!(occurrence_pct(&[2, 2, 3]), Some(7.53));
+        // 表里没有的结构不猜数
+        assert_eq!(occurrence_pct(&[1, 1, 1, 1, 1, 1]), None);
+        assert_eq!(occurrence_pct(&[4, 4]), None);
+    }
+
+    #[test]
+    fn catalog_is_sorted_by_measured_occurrence_desc() {
+        let cat = catalog();
+        assert!(!cat.is_empty());
+        let mut prev = f64::MAX;
+        for g in &cat {
+            let p = g
+                .occurrence_pct
+                .unwrap_or_else(|| panic!("图鉴条目 {:?} 没有实测出现概率", g.ranks));
+            assert!(
+                p <= prev + f64::EPSILON,
+                "图鉴没有按出现概率降序：{:?} ({}) 排在了 {} 后面",
+                g.ranks,
+                p,
+                prev
+            );
+            prev = p;
+        }
+        // 最常见（16.76%）的三张散形在头，最少见（0.52%）的刻子挂邻张在尾
+        assert_eq!(shape_profile(&cat[0].ranks), vec![1, 1, 1]);
+        assert_eq!(cat[cat.len() - 1].family, ShapeFamily::TripletPlus);
+        let four_run = cat
+            .iter()
+            .position(|g| g.family == ShapeFamily::FourRun)
+            .unwrap();
+        let triplet_plus = cat
+            .iter()
+            .position(|g| g.family == ShapeFamily::TripletPlus)
+            .unwrap();
+        assert!(
+            four_run < triplet_plus,
+            "四连形（5.95%）应排在刻子挂邻张（0.52%）之前"
+        );
+        // 同概率档内：留牌优先级升序、再按进张枚数降序
+        for w in cat.windows(2) {
+            if w[0].occurrence_pct == w[1].occurrence_pct {
+                assert!(
+                    w[0].role.priority() <= w[1].role.priority(),
+                    "{:?}({}) 排在 {:?}({}) 前面，同概率档内优先级不升序",
+                    w[0].ranks,
+                    w[0].role.name(),
+                    w[1].ranks,
+                    w[1].role.name()
+                );
+                if w[0].role.priority() == w[1].role.priority() {
+                    assert!(w[0].uke.tiles >= w[1].uke.tiles, "{:?} {:?}", w[0].ranks, w[1].ranks);
+                }
+            }
+        }
+        // 头一条必须是 16.76% 档里进张最宽的 357（33 枚），不是随机生成顺序的第一个点位
+        assert_eq!(cat[0].ranks, vec![3, 5, 7]);
+        assert_eq!(cat[0].family, ShapeFamily::DoubleGap);
+    }
+
+    #[test]
+    fn shape_uke_counts_only_draws_that_really_upgrade_the_group() {
+        // 数值来源：`calibration uke` 模式（1..9 逐张枚举的精确值，不是抽样）
+        // 中张四连 3456：8 种 28 枚，而且每一枚都能一步多出一副成品面子
+        let mid = shape_uke(0, &[3, 4, 5, 6]);
+        assert_eq!((mid.kinds, mid.tiles, mid.meld_tiles), (8, 28, 28), "{mid:?}");
+        // 边张四连 1234 只差一档：20 枚，且一步成面子 0 枚（已经含一副面子，再要一副得两张）
+        let edge = shape_uke(0, &[1, 2, 3, 4]);
+        assert_eq!((edge.kinds, edge.tiles, edge.meld_tiles), (6, 20, 0), "{edge:?}");
+        assert!(edge.tiles < mid.tiles);
+        // 镜像点位必须同数（一二三四 与 六七八九）
+        assert_eq!(shape_uke(0, &[6, 7, 8, 9]), edge);
+        // 3 张里双嵌形最宽（357 两头嵌 + 各自还能开第二块），跳张两面次之，边张点位最瘦
+        assert_eq!(shape_uke(0, &[3, 5, 7]).tiles, 33);
+        assert_eq!(shape_uke(0, &[2, 4, 5]).tiles, 25);
+        assert_eq!(shape_uke(0, &[1, 3, 4]).tiles, 21);
+        assert!(shape_uke(0, &[3, 5, 7]).tiles > shape_uke(0, &[1, 3, 4]).tiles);
+    }
+
+    #[test]
+    fn catalog_marks_the_strongest_shape_per_family() {
+        let cat = catalog();
+        // 图鉴每条都该有非零受入，否则说明 shape_uke 对某个点位失灵了
+        for g in &cat {
+            assert!(g.uke.tiles > 0, "{:?} 的有效进张为 0", g.ranks);
+            assert!(g.uke.meld_tiles <= g.uke.tiles, "{:?}", g.ranks);
+        }
+        // 家族内部按点位强弱分开：四连形折叠后剩 3 档，3456 最强、1234 最弱（文案就靠这个对比）
+        let four: Vec<(u8, u8)> = cat
+            .iter()
+            .filter(|g| g.family == ShapeFamily::FourRun)
+            .map(|g| (g.uke.tiles, g.variant_count))
+            .collect();
+        assert_eq!(four, vec![(28, 2), (24, 2), (20, 2)], "四连形应折叠成 3 档 × 每档 2 个点位");
+        // 同张数之间才有可比性：3 张家族的整体受入不该被 5 张家族「天然更大」掩盖。
+        // 均值用未折叠的那份，折叠会丢掉点位权重。
+        let all = catalog_all();
+        let avg = |fam: ShapeFamily| {
+            let v: Vec<u8> = all
+                .iter()
+                .filter(|g| g.family == fam)
+                .map(|g| g.uke.tiles)
+                .collect();
+            v.iter().map(|&x| x as f64).sum::<f64>() / v.len() as f64
+        };
+        assert!(avg(ShapeFamily::DoubleGap) > avg(ShapeFamily::PairAdjacent));
+        assert!(avg(ShapeFamily::FourRun) > avg(ShapeFamily::DoublePair));
+    }
+
+    #[test]
+    fn catalog_folds_equivalent_positions_but_keeps_different_ones() {
+        let guide = |ranks: &[u8]| analyze_shape(0, ranks, &counts_of(ranks)).expect("应有说明");
+        // 2344 / 3455 / 4456 … 家族相同、块贡献相同、进张三元组也相同 → 同一档，该折叠
+        assert!(same_class(&guide(&[2, 3, 4, 4]), &guide(&[3, 4, 5, 5])));
+        assert!(same_class(&guide(&[3, 4, 5, 5]), &guide(&[4, 4, 5, 6])));
+        // 112 与 223 结构同为「对子+邻张」（概率也相同），但进张不同 → 必须分列
+        assert!(!same_class(&guide(&[1, 1, 2]), &guide(&[2, 2, 3])));
+        // 同结构不代表同进张：概率按结构给，进张按点位给
+        assert_eq!(occurrence_pct(&[1, 1, 2]), occurrence_pct(&[2, 2, 3]));
+        assert_ne!(shape_uke(0, &[1, 1, 2]), shape_uke(0, &[2, 2, 3]));
+
+        let all = catalog_all();
+        let cat = catalog();
+        // 图鉴条目数 == 不同档位数，且 variant_count 求和 == 未折叠点位数（不丢内容）
+        let mut classes: Vec<&ShapeGuide> = Vec::new();
+        for g in &all {
+            if !classes.iter().any(|c| same_class(c, g)) {
+                classes.push(g);
+            }
+        }
+        assert_eq!(cat.len(), classes.len(), "折叠条数应与独立档位数一致");
+        let sum: u32 = cat.iter().map(|g| g.variant_count as u32).sum();
+        assert_eq!(sum, all.len() as u32, "同档点位数求和应等于未折叠条数");
+        assert!(
+            cat.len() * 2 < all.len(),
+            "折叠应明显缩短图鉴：{} → {}",
+            all.len(),
+            cat.len()
+        );
+        // 代表项必须是本档成员，且 also 只列同档其余点位
+        for rep in &cat {
+            let digits = |r: &[u8]| -> String { r.iter().map(|x| x.to_string()).collect() };
+            assert!(
+                all.iter().any(|g| g.ranks == rep.ranks && same_class(g, rep)),
+                "代表项 {:?} 不属于本档",
+                rep.ranks
+            );
+            let listed: Vec<&str> = rep.also.split('、').filter(|s| !s.is_empty()).collect();
+            assert_eq!(
+                listed.len() + 1,
+                rep.variant_count as usize,
+                "{:?} 的 also 数量与 variant_count 不符",
+                rep.ranks
+            );
+            for name in &listed {
+                assert!(
+                    all.iter().any(|g| digits(&g.ranks) == *name && same_class(g, rep)),
+                    "{:?} 的 also 里 {name} 不是同档点位",
+                    rep.ranks
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shape_roles_split_by_block_value_then_uke() {
+        // 定海形：已含成品面子还带一块（五连形、刻子挂邻张、面子+挂张）
+        assert_eq!(shape_role(3, &shape_uke(0, &[1, 2, 3, 4, 5])), ShapeRole::Anchor);
+        assert_eq!(shape_role(3, &shape_uke(0, &[1, 1, 1, 2])), ShapeRole::Anchor);
+        // 主力形：两块 + 进张 ≥16 枚（中张四连最强的一档）
+        let four_mid = shape_uke(0, &[3, 4, 5, 6]);
+        assert_eq!(shape_role(shape_units(0, &[3, 4, 5, 6]), &four_mid), ShapeRole::Core);
+        // 潜力形：只占一块但进张 ≥20 枚（3 张的双嵌/两面复合）
+        let gap = shape_uke(0, &[3, 5, 7]);
+        assert_eq!(shape_role(shape_units(0, &[3, 5, 7]), &gap), ShapeRole::Flex);
+        // 替补形：双对子（进张 12 枚）与边张点位 112（13 枚）
+        let dp = shape_uke(0, &[2, 2, 3, 3]);
+        assert_eq!(shape_role(shape_units(0, &[2, 2, 3, 3]), &dp), ShapeRole::Reserve);
+        let edge = shape_uke(0, &[1, 1, 2]);
+        assert_eq!(shape_role(shape_units(0, &[1, 1, 2]), &edge), ShapeRole::Reserve);
+        // 优先级次序与留牌次序一致
+        assert!(ShapeRole::Anchor.priority() < ShapeRole::Core.priority());
+        assert!(ShapeRole::Core.priority() < ShapeRole::Flex.priority());
+        assert!(ShapeRole::Flex.priority() < ShapeRole::Reserve.priority());
+        // 图鉴里每个角色都该有代表项，否则说明分档退化
+        let cat = catalog();
+        for role in [
+            ShapeRole::Anchor,
+            ShapeRole::Core,
+            ShapeRole::Flex,
+            ShapeRole::Reserve,
+        ] {
+            assert!(
+                cat.iter().any(|g| g.role == role),
+                "图鉴里没有任何 {:?} 条目",
+                role.name()
+            );
+        }
+    }
+
+    #[test]
+    fn role_guides_match_the_engine_role_and_cover_all_roles() {
+        let guides = role_guides();
+        assert_eq!(guides.len(), 4);
+        // 顺序就是留牌优先级 1..4
+        for (i, g) in guides.iter().enumerate() {
+            assert_eq!(g.role.priority() as usize, i + 1);
+            assert!(g.cue.len() >= 4, "{:?} 口令太短", g.role);
+            assert!(g.meaning.contains("实战含义"), "{:?} 缺实战含义", g.role);
+            assert!(!g.measure.is_empty() && !g.when_to_break.is_empty() && !g.pitfall.is_empty());
+            assert!(!g.anchors.is_empty(), "{:?} 没有代表牌型", g.role);
+        }
+        // 代表牌型必须真的落在它标注的角色里——文案不许和分档漂移
+        for g in &guides {
+            for ranks in &g.anchors {
+                let a = analyze_shape(0, ranks, &counts_of(ranks)).expect("代表牌型应有说明");
+                assert_eq!(
+                    a.role, g.role,
+                    "代表牌型 {:?} 被归到了 {:?}，但写在 {:?} 的讲解里",
+                    ranks, a.role, g.role
+                );
+            }
+        }
+        // 每个角色都要在图鉴里有代表项（讲解不能讲一个图鉴里不存在的角色）
+        let cat = catalog();
+        for g in &guides {
+            assert!(
+                cat.iter().any(|s| s.role == g.role),
+                "图鉴里没有任何 {:?} 条目，{:?} 的讲解等于空讲",
+                g.role.name(),
+                g.role.name()
+            );
         }
     }
 

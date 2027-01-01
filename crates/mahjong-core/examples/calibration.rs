@@ -6,10 +6,12 @@
 //!   cargo run --release -p mahjong-core --example calibration -- 6000 all
 //!   cargo run --release -p mahjong-core --example calibration -- 20000 struct
 //! 模式：`struct`（结构基线）| `theory`（听牌自摸概率 vs 超几何理论）|
-//!       `coach`（estimate_win_chance 预测 vs 实际）| `danger`（危险度 vs 实际放铳率）| `all`
+//!       `coach`（estimate_win_chance 预测 vs 实际）| `danger`（危险度 vs 实际放铳率）|
+//!       `ting`（副露→听牌真值）| `shape`（复合形出现概率，图鉴排序用）|
+//!       `uke`（复合形受入强弱，图鉴进张注释用）| `all`
 //!
 //! `coach` / `danger` 每个决策点都要重算分牌与轻量读牌，样本代价高，建议从 3000 局起步；
-//! `struct` / `theory` 便宜，可直接上 2 万局。
+//! `struct` / `theory` 便宜，可直接上 2 万局；`shape` 只发牌不打局，样本给到 20 万。
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -23,6 +25,7 @@ use mahjong_core::read;
 use mahjong_core::rules::{default_ruleset, RuleConfig};
 use mahjong_core::settle::Outcome;
 use mahjong_core::shanten;
+use mahjong_core::shape;
 use mahjong_core::state::{self, apply, start_hand, Action, Phase, Seat, TableState};
 use mahjong_core::tenpai;
 use mahjong_core::tile::{Tile, TileCounts};
@@ -74,7 +77,498 @@ fn main() {
     if mode == "all" || mode == "ting" {
         tenpai_by_melds(games.min(20000));
     }
+    if mode == "shape" {
+        shape_occurrence(games.max(100_000));
+    }
+    if mode == "uke" {
+        shape_uke_table(games.max(2000));
+    }
     println!("\n总耗时 {:.1}s", t0.elapsed().as_secs_f64());
+}
+
+/// 形状需要的重复结构，降序：`123` → `[1,1,1]`、`223` → `[2,1]`、`2223` → `[3,1]`。
+/// 直接复用引擎里的实现，避免实测口径和 `SHAPE_OCCURRENCE` 查表口径漂移。
+fn shape_profile(ranks: &[u8]) -> Vec<u8> {
+    shape::shape_profile(ranks)
+}
+
+/// 这手牌是否在某一个花色里凑齐了该形状（允许手里还有别的牌）。
+fn hand_holds(counts: &TileCounts, ranks: &[u8]) -> bool {
+    let mut need = [0u8; 10];
+    for &r in ranks {
+        need[r as usize] += 1;
+    }
+    (0..3u8).any(|suit| {
+        (1..=9u8).all(|r| counts.0[suit as usize * 9 + r as usize - 1] >= need[r as usize])
+    })
+}
+
+/// 复合形出现概率：随机起手 13 张里，同花色含该形状的手数占比。
+/// 图鉴（`shape::catalog`）的排序就用这张表，所以数字必须能在这里复现：
+/// `cargo run --release -p mahjong-core --example calibration -- 200000 shape`
+fn shape_occurrence(samples: u64) {
+    println!("\n=== 6. 复合形出现概率（随机起手 13 张，样本 {samples}）===");
+    let catalog = shape::catalog();
+    let mut profiles: Vec<Vec<u8>> = Vec::new();
+    for g in &catalog {
+        let p = shape_profile(&g.ranks);
+        if !profiles.contains(&p) {
+            profiles.push(p);
+        }
+    }
+    profiles.sort_by(|a, b| b.cmp(a));
+    // 预计算：每个形状的点表 + 它属于哪个结构档，线程里只读这些切片
+    let ranks: Vec<Vec<u8>> = catalog.iter().map(|g| g.ranks.clone()).collect();
+    let prof_of: Vec<usize> = ranks
+        .iter()
+        .map(|r| {
+            let p = shape_profile(r);
+            profiles.iter().position(|pp| *pp == p).expect("档位来自同一批形状")
+        })
+        .collect();
+    let n_profiles = profiles.len();
+    let n_shapes = ranks.len();
+    let ranks = &ranks;
+    let prof_of = &prof_of;
+    let threads = std::thread::available_parallelism()
+        .map(|p| p.get())
+        .unwrap_or(1)
+        .min(16);
+    let chunk = (samples + threads as u64 - 1) / threads as u64;
+    let mut hit = vec![0u64; n_profiles];
+    let mut shape_hit: Vec<u64> = vec![0; n_shapes];
+    let t0 = Instant::now();
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|tid| {
+                let start = tid as u64 * chunk;
+                let end = ((tid as u64 + 1) * chunk).min(samples);
+                scope.spawn(move || {
+                    let mut local_hit = vec![0u64; n_profiles];
+                    let mut local_shape = vec![0u64; n_shapes];
+                    for seed in start..end {
+                        let wall = wall::shuffled_wall(seed);
+                        let counts = TileCounts::of(&wall[..13]);
+                        let mut present = vec![false; n_profiles];
+                        for (si, r) in ranks.iter().enumerate() {
+                            if hand_holds(&counts, r) {
+                                local_shape[si] += 1;
+                                present[prof_of[si]] = true;
+                            }
+                        }
+                        for (pi, &ok) in present.iter().enumerate() {
+                            if ok {
+                                local_hit[pi] += 1;
+                            }
+                        }
+                    }
+                    (local_hit, local_shape)
+                })
+            })
+            .collect();
+        for h in handles {
+            let (lh, ls) = h.join().expect("线程 panic");
+            for (a, b) in hit.iter_mut().zip(lh) {
+                *a += b;
+            }
+            for (a, b) in shape_hit.iter_mut().zip(ls) {
+                *a += b;
+            }
+        }
+    });
+    println!("  按重复结构（某花色里出现即算，同结构不同点位同概率）：");
+    println!("  结构        至少出现一种   单形均值   形状数  代表形状");
+    let mut order: Vec<usize> = (0..profiles.len()).collect();
+    order.sort_by(|&a, &b| {
+        (hit[b] as f64).partial_cmp(&(hit[a] as f64)).unwrap().then(b.cmp(&a))
+    });
+    for pi in order {
+        let p = &profiles[pi];
+        let pct = hit[pi] as f64 * 100.0 / samples as f64;
+        let members: Vec<String> = catalog
+            .iter()
+            .filter(|g| shape_profile(&g.ranks) == *p)
+            .map(|g| g.ranks.iter().map(|r| r.to_string()).collect::<String>())
+            .collect();
+        let per: Vec<f64> = catalog
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| shape_profile(&g.ranks) == *p)
+            .map(|(si, _)| shape_hit[si] as f64 * 100.0 / samples as f64)
+            .collect();
+        let mean = per.iter().sum::<f64>() / per.len() as f64;
+        println!(
+            "  {:<10} {:>10.2}% {:>8.2}%  {:>5}  {}",
+            p.iter()
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join("+"),
+            pct,
+            mean,
+            members.len(),
+            if members.len() <= 6 {
+                members.join(" ")
+            } else {
+                format!("{} …", members[..6].join(" "))
+            }
+        );
+    }
+    // 对称性自检：同一结构下各点位的出现率应只差在抽样噪声里
+    println!("  同结构点位间最大极差（应接近 0，否则说明形状判定受点位影响）：");
+    for p in &profiles {
+        let vals: Vec<f64> = catalog
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| shape_profile(&g.ranks) == *p)
+            .map(|(si, _)| shape_hit[si] as f64 * 100.0 / samples as f64)
+            .collect();
+        if vals.len() > 1 {
+            let spread = vals.iter().fold(f64::MIN, |a, &b| a.max(b))
+                - vals.iter().fold(f64::MAX, |a, &b| a.min(b));
+            println!(
+                "  {} {:>3} 种 → 极差 {:.3}pt",
+                p.iter().map(|n| n.to_string()).collect::<Vec<_>>().join("+"),
+                vals.len(),
+                spread
+            );
+        }
+    }
+    println!("  耗时 {:.1}s", t0.elapsed().as_secs_f64());
+}
+
+/// 一手 13 张牌的（整手受入枚数，标准型向听）。受入口径同 `ukeire::ukeire_total`，
+/// 但只用标准型向听判降，避免七对路线把双对子之类的形状额外抬高。
+fn hand_measure(hand: &[Tile]) -> (u16, i8) {
+    let counts = TileCounts::of(hand);
+    let current = shanten::shanten_standard(&counts, 0);
+    let mut uke = 0u16;
+    for k in 0..27u8 {
+        let t = Tile::from_suited(k / 9, k % 9 + 1);
+        let left = 4u8.saturating_sub(counts.count(t));
+        if left == 0 {
+            continue;
+        }
+        let mut next = counts;
+        next.add(t);
+        if shanten::shanten_standard(&next, 0) < current {
+            uke += left as u16;
+        }
+    }
+    (uke, current)
+}
+
+/// 复合形谁进张多、谁更容易往胡牌走：
+/// ① 局部受入 = `shape::shape_uke` 的精确枚举值（引擎运行时也在算同一份）；
+/// ② 整手受入 = 把形状塞进随机起手实测（其余牌只从**另外两门**抽，保证这一门只有这组牌，
+///    整手受入的差别就能归因到形状本身），同时报平均向听。
+/// 复现：`cargo run --release -p mahjong-core --example calibration -- 400000 uke`
+/// （4 万组与 40 万组的家族汇总差 ≤0.25 枚，图鉴文案取 40 万组那一版）
+fn shape_uke_table(samples: u64) {
+    println!("\n=== 7. 复合形受入（局部枚举 + 整手实测，样本 {samples}）===");
+    let catalog = shape::catalog_all();
+    let n = catalog.len();
+    let ranks: Vec<Vec<u8>> = catalog.iter().map(|g| g.ranks.clone()).collect();
+
+    // ① 局部精确枚举
+    println!("  ① 局部有效进张（精确枚举，牌墙 108 张、起手外可摸 95 张）：");
+    println!("  家族            形状    张数  种  枚  一步成面子  块贡献 角色      摸几张兑现一次");
+    let mut idx: Vec<usize> = (0..n).collect();
+    idx.sort_by(|&a, &b| {
+        catalog[b]
+            .uke
+            .tiles
+            .cmp(&catalog[a].uke.tiles)
+            .then_with(|| catalog[b].uke.meld_tiles.cmp(&catalog[a].uke.meld_tiles))
+    });
+    for &i in &idx {
+        let g = &catalog[i];
+        let u = g.uke;
+        println!(
+            "  {:<14} {:<6} {:>4} {:>3} {:>3} {:>10} {:>6} {:<8} {:>14.1}",
+            g.name,
+            g.ranks
+                .iter()
+                .map(|r| r.to_string())
+                .collect::<Vec<_>>()
+                .join(""),
+            g.ranks.len(),
+            u.kinds,
+            u.tiles,
+            u.meld_tiles,
+            g.units,
+            g.role.name(),
+            95.0 / u.tiles as f64
+        );
+    }
+
+    // ①b 折叠后的图鉴：同家族同数值的点位并成一条，看谁被并掉、谁必须单列
+    let folded = shape::catalog();
+    println!("  ①b 图鉴折叠结果（{} 条点位 → {} 条代表项）：", n, folded.len());
+    println!("  家族            代表    张数  枚  块贡献 角色      同档点位数  被折叠的点位");
+    for g in &folded {
+        println!(
+            "  {:<14} {:<6} {:>4} {:>3} {:>6} {:<8} {:>10}  {}",
+            g.name,
+            g.ranks
+                .iter()
+                .map(|r| r.to_string())
+                .collect::<Vec<_>>()
+                .join(""),
+            g.ranks.len(),
+            g.uke.tiles,
+            g.units,
+            g.role.name(),
+            g.variant_count,
+            if g.also.is_empty() { "—" } else { g.also.as_str() }
+        );
+    }
+    let sum_variants: u8 = folded.iter().map(|g| g.variant_count).sum();
+    println!("  折叠自检：{} 条代表项覆盖 {} 个点位（应等于 {}）", folded.len(), sum_variants, n);
+    // 各角色的条目数
+    for role in [
+        shape::ShapeRole::Anchor,
+        shape::ShapeRole::Core,
+        shape::ShapeRole::Flex,
+        shape::ShapeRole::Reserve,
+    ] {
+        let members: Vec<String> = folded
+            .iter()
+            .filter(|g| g.role == role)
+            .map(|g| {
+                format!(
+                    "{}({})",
+                    g.ranks
+                        .iter()
+                        .map(|r| r.to_string())
+                        .collect::<String>(),
+                    g.uke.tiles
+                )
+            })
+            .collect();
+        println!(
+            "  {:<6} {:>2} 条：{}",
+            role.name(),
+            members.len(),
+            members.join(" ")
+        );
+    }
+
+    // 家族聚合：只在同张数之间比（5 张的形状当然比 3 张的进张多，跨档比没有意义）
+    println!("  家族均值（同张数内从强到弱）：");
+    for size in 3usize..=5usize {
+        let mut rows: Vec<(String, usize, usize, usize, usize)> = Vec::new();
+        for g in catalog.iter().filter(|g| g.ranks.len() == size) {
+            let u = g.uke;
+            match rows.iter_mut().find(|row| row.0 == g.name) {
+                Some((_, c, k, t, m)) => {
+                    *c += 1;
+                    *k += u.kinds as usize;
+                    *t += u.tiles as usize;
+                    *m += u.meld_tiles as usize;
+                }
+                None => rows.push((
+                    g.name.clone(),
+                    1,
+                    u.kinds as usize,
+                    u.tiles as usize,
+                    u.meld_tiles as usize,
+                )),
+            }
+        }
+        if rows.is_empty() {
+            continue;
+        }
+        // 按平均枚数降序（交叉相乘避开浮点）
+        rows.sort_by(|a, b| (b.3 * a.1).cmp(&(a.3 * b.1)));
+        println!("  {size} 张形状：");
+        for (name, c, k, t, m) in &rows {
+            println!(
+                "    {:<14} {:>2} 种 → 进张 {:.1} 种 / {:.1} 枚 / 一步成面子 {:.1} 枚",
+                name,
+                c,
+                *k as f64 / *c as f64,
+                *t as f64 / *c as f64,
+                *m as f64 / *c as f64
+            );
+        }
+    }
+
+    // ② 整手实测（同种子配对）：形状固定在万门，其余 13−n 张从另外两门随机补；
+    //    对照组换成「同样张数的随机万门牌 + 同一批填充牌」，差值才是这个摆法本身的贡献。
+    let shape_tiles: Vec<Vec<Tile>> = ranks
+        .iter()
+        .map(|r| r.iter().map(|&x| Tile::from_suited(0, x)).collect())
+        .collect();
+    let shape_tiles = &shape_tiles;
+    let threads = std::thread::available_parallelism()
+        .map(|p| p.get())
+        .unwrap_or(1)
+        .min(16);
+    let chunk = (samples + threads as u64 - 1) / threads as u64;
+    let mut sum_uke = vec![0u64; n];
+    let mut sum_sh = vec![0i64; n];
+    let mut cnt = vec![0u64; n];
+    let mut base_uke = [0u64; 3];
+    let mut base_sh = [0i64; 3];
+    let mut base_cnt = [0u64; 3];
+    let t0 = Instant::now();
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|tid| {
+                let start = tid as u64 * chunk;
+                let end = ((tid as u64 + 1) * chunk).min(samples);
+                scope.spawn(move || {
+                    let mut lu = vec![0u64; n];
+                    let mut ls = vec![0i64; n];
+                    let mut lc = vec![0u64; n];
+                    let mut bu = [0u64; 3];
+                    let mut bs = [0i64; 3];
+                    let mut bc = [0u64; 3];
+                    for seed in start..end {
+                        let wall = wall::shuffled_wall(seed);
+                        let other: Vec<Tile> =
+                            wall.iter().copied().filter(|t| t.suit_index() != 0).collect();
+                        let wan: Vec<Tile> =
+                            wall.iter().copied().filter(|t| t.suit_index() == 0).collect();
+                        for (si, st) in shape_tiles.iter().enumerate() {
+                            let size = st.len();
+                            if other.len() < 13 - size {
+                                continue;
+                            }
+                            let mut hand = st.clone();
+                            hand.extend_from_slice(&other[..13 - size]);
+                            let (uke, sh) = hand_measure(&hand);
+                            lu[si] += uke as u64;
+                            ls[si] += sh as i64;
+                            lc[si] += 1;
+                        }
+                        for bi in 0..3usize {
+                            let size = bi + 3;
+                            if wan.len() < size || other.len() < 13 - size {
+                                continue;
+                            }
+                            let mut hand = wan[..size].to_vec();
+                            hand.extend_from_slice(&other[..13 - size]);
+                            let (uke, sh) = hand_measure(&hand);
+                            bu[bi] += uke as u64;
+                            bs[bi] += sh as i64;
+                            bc[bi] += 1;
+                        }
+                    }
+                    (lu, ls, lc, bu, bs, bc)
+                })
+            })
+            .collect();
+        for h in handles {
+            let (lu, ls, lc, bu, bs, bc) = h.join().expect("线程 panic");
+            for (a, b) in sum_uke.iter_mut().zip(lu) {
+                *a += b;
+            }
+            for (a, b) in sum_sh.iter_mut().zip(ls) {
+                *a += b;
+            }
+            for (a, b) in cnt.iter_mut().zip(lc) {
+                *a += b;
+            }
+            for i in 0..3usize {
+                base_uke[i] += bu[i];
+                base_sh[i] += bs[i];
+                base_cnt[i] += bc[i];
+            }
+        }
+    });
+    let base: Vec<(f64, f64)> = (0..3)
+        .map(|i| {
+            (
+                base_uke[i] as f64 / base_cnt[i] as f64,
+                base_sh[i] as f64 / base_cnt[i] as f64,
+            )
+        })
+        .collect();
+    println!("  对照组（随机万门 n 张 + 同批填充，n=3/4/5）：受入 {:.2} / {:.2} / {:.2}，向听 {:.3} / {:.3} / {:.3}",
+        base[0].0, base[1].0, base[2].0, base[0].1, base[1].1, base[2].1);
+    let mut whole: Vec<(usize, f64, f64, f64, f64)> = (0..n)
+        .map(|i| {
+            let bi = catalog[i].ranks.len() - 3;
+            let uke = sum_uke[i] as f64 / cnt[i] as f64;
+            let sh = sum_sh[i] as f64 / cnt[i] as f64;
+            (i, uke, uke - base[bi].0, sh, sh - base[bi].1)
+        })
+        .collect();
+    // 按「相对随机牌的受入增益」排序，这才是形状本身的功劳
+    whole.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap());
+    println!("  ② 整手实测（Δ = 相对同张数随机万门牌的差，同种子配对）：");
+    println!("  家族            形状    整手受入    Δ受入   平均向听   Δ向听");
+    for (i, uke, duke, sh, dsh) in &whole {
+        let g = &catalog[*i];
+        println!(
+            "  {:<14} {:<6} {:>8.2} {:>+8.2} {:>9.3} {:>+7.3}",
+            g.name,
+            g.ranks
+                .iter()
+                .map(|r| r.to_string())
+                .collect::<Vec<_>>()
+                .join(""),
+            uke,
+            duke,
+            sh,
+            dsh
+        );
+    }
+    // 家族汇总（同张数内）：Δ向听 < 0 = 比同样张数的随机牌更快听牌
+    println!("  家族汇总（同张数内按 Δ向听 从好到差）：");
+    for size in 3usize..=5usize {
+        let mut rows: Vec<(String, f64, f64, f64, usize)> = Vec::new();
+        for (i, uke, duke, _, dsh) in &whole {
+            if catalog[*i].ranks.len() != size {
+                continue;
+            }
+            match rows.iter_mut().find(|r| r.0 == catalog[*i].name) {
+                Some((_, sd, ss, su, c)) => {
+                    *sd += duke;
+                    *ss += dsh;
+                    *su += uke;
+                    *c += 1;
+                }
+                None => rows.push((catalog[*i].name.clone(), *duke, *dsh, *uke, 1)),
+            }
+        }
+        rows.sort_by(|a, b| {
+            (a.2 / a.4 as f64).partial_cmp(&(b.2 / b.4 as f64)).unwrap()
+        });
+        println!("  {size} 张：");
+        for (name, sd, ss, su, c) in &rows {
+            println!(
+                "    {:<14} Δ受入 {:>+6.2} 枚 / 整手受入 {:>5.2} 枚 / Δ向听 {:>+6.3} 步",
+                name,
+                sd / *c as f64,
+                su / *c as f64,
+                ss / *c as f64
+            );
+        }
+    }
+    // 一致性自检：局部枚数排序与整手 Δ受入 排序是否同向（Spearman 粗算）
+    // 两边都按「从大到小」排名，否则算出来的符号是反的
+    let mut rank_local = vec![0usize; n];
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| catalog[b].uke.tiles.cmp(&catalog[a].uke.tiles));
+    for (pos, &i) in order.iter().enumerate() {
+        rank_local[i] = pos;
+    }
+    let mut rank_whole = vec![0usize; n];
+    for (pos, (i, _, _, _, _)) in whole.iter().enumerate() {
+        rank_whole[*i] = pos;
+    }
+    let nf = n as f64;
+    let rho = 1.0
+        - 6.0 * rank_local
+            .iter()
+            .zip(&rank_whole)
+            .map(|(a, b)| (*a as f64 - *b as f64).powi(2))
+            .sum::<f64>()
+            / (nf * (nf * nf - 1.0));
+    println!("  局部枚数排序 vs 整手 Δ受入 排序 Spearman ρ = {rho:.3}");
+    println!("  耗时 {:.1}s", t0.elapsed().as_secs_f64());
 }
 
 /// 读牌启发式的真值校验：按（副露组数 × 牌河张数档）统计对手「实际已听牌」的比例，
