@@ -279,16 +279,16 @@ peakRank / demoteInDays / season / seasonHistory   // 新增导出
 `Error in the HTTP2 framing layer`，是**同一个原因的三种表现**：终端里的 git/curl 没走代理。
 
 - macOS 系统代理是开的（`127.0.0.1:7897`），但 shell 没有 `http_proxy` / `HTTPS_PROXY`，git 也没配 proxy → 直连。
-- 直连时 `github.com` 解析到的地址不可用：`~/.gitconfig` 里有
-  `http.curloptResolve = github.com:443:20.205.243.166` 把域名钉死，而对该 IP 的 443 要么 TCP 连不上，
-  要么 TLS 握手完成后请求被拖死（curl 75s 超时）。
+- 直连时 `github.com` 解析到的地址不可用：`~/.gitconfig` 原先有
+  `http.curloptResolve = github.com:443:20.205.243.166` 把域名钉死在一个连不通的 IP 上
+  （**2027-01-02 已删除**，备份在 `~/.gitconfig.bak-20270102`）。删掉后 DNS 给的是 `20.6.7.17`，
+  TCP 能连上但 HTTPS 请求仍被拖死 —— 说明钉 IP 只是让故障更稳定，根因是这条直连路径本身不通。
 - 对照：`baidu` 200、`api.github.com` 200（另一个 IP）——不是全网不通，只有 github.com 这条直连路径不通。
 - 走代理立刻通：`curl -x http://127.0.0.1:7897 https://github.com` → 200。
 - 临时推送（不改任何配置）：
   `git -c http.proxy=http://127.0.0.1:7897 -c https.proxy=http://127.0.0.1:7897 push`
-- 想长期解决由用户自己决定：给 shell 设 `HTTPS_PROXY`，或
-  `git config --global http.https://github.com.proxy http://127.0.0.1:7897`；
-  那条 `http.curloptResolve` 钉死 IP 的配置在代理场景下没意义，IP 一失效就一直报错，可考虑删掉。
+- 长期方案（尚未落地，需要时再做）：给 shell 设 `HTTPS_PROXY=http://127.0.0.1:7897`，或
+  `git config --global http.https://github.com.proxy http://127.0.0.1:7897`。
 - 会话早期有一次推送成功，是因为当时 DNS 恰好给了可用地址 —— 所以表现为时好时坏。
 
 ---
