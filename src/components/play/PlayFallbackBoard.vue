@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import TileBack from '../TileBack.vue'
-import TileFace from '../TileFace.vue'
+import TileBack from '../common/TileBack.vue'
+import TileFace from '../common/TileFace.vue'
 import PlayActionBar from './PlayActionBar.vue'
 import type {
   ActionOption,

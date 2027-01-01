@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import TileFace from '../TileFace.vue'
+import TileFace from '../common/TileFace.vue'
 import type { DrillKindKey, TenpaiStrategyView, WaitShapeView } from '../../api'
 
 defineProps<{

@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import AnalyzeView from './AnalyzeView.vue'
-import Play3DStage from './play/Play3DStage.vue'
-import PlayCoachSide from './play/PlayCoachSide.vue'
-import PlayControls from './play/PlayControls.vue'
-import PlayFallbackBoard from './play/PlayFallbackBoard.vue'
-import PlayHeader from './play/PlayHeader.vue'
-import PlayRiverLine from './play/PlayRiverLine.vue'
-import PlaySettlement from './play/PlaySettlement.vue'
+import Play3DStage from '../components/play/Play3DStage.vue'
+import PlayCoachSide from '../components/play/PlayCoachSide.vue'
+import PlayControls from '../components/play/PlayControls.vue'
+import PlayFallbackBoard from '../components/play/PlayFallbackBoard.vue'
+import PlayHeader from '../components/play/PlayHeader.vue'
+import PlayRiverLine from '../components/play/PlayRiverLine.vue'
+import PlaySettlement from '../components/play/PlaySettlement.vue'
 import {
   getPlayCoach,
   getPlayRead,
@@ -25,14 +25,14 @@ import {
 import { loadReplays, saveReplay } from '../composables/useReplayHistory'
 import { usePlayKeyboard } from '../composables/usePlayKeyboard'
 import { groupSettleLines } from '../settlement'
-import { actionLabel, handWithDrawnLast } from './play/playHelpers'
-import './play/styles/base.css'
-import './play/styles/coach.css'
-import './play/styles/read.css'
-import './play/styles/board.css'
-import './play/styles/controls.css'
-import './play/styles/mobile.css'
-import './play/styles/responsive.css'
+import { actionLabel, handWithDrawnLast } from '../components/play/playHelpers'
+import '../styles/play/base.css'
+import '../styles/play/coach.css'
+import '../styles/play/read.css'
+import '../styles/play/board.css'
+import '../styles/play/controls.css'
+import '../styles/play/mobile.css'
+import '../styles/play/responsive.css'
 
 const state = ref<PlayStateView | null>(null)
 const loading = ref(false)

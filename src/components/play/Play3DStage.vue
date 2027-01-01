@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import PlayTable3D from '../PlayTable3D.vue'
-import TileFace from '../TileFace.vue'
+import PlayTable3D from './PlayTable3D.vue'
+import TileFace from '../common/TileFace.vue'
 import PlayActionBar from './PlayActionBar.vue'
 import type {
   ActionOption,

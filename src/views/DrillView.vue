@@ -15,12 +15,12 @@ import {
   DRILL_META,
   ROUTE_OPTIONS,
   SHANTEN_OPTIONS,
-} from './drill/meta'
-import DrillPurposeCard from './drill/DrillPurposeCard.vue'
-import DrillReviewCard from './drill/DrillReviewCard.vue'
-import DrillOptionPanel from './drill/DrillOptionPanel.vue'
-import DrillProblemCard from './drill/DrillProblemCard.vue'
-import DrillSideNotes from './drill/DrillSideNotes.vue'
+} from '../components/drill/meta'
+import DrillPurposeCard from '../components/drill/DrillPurposeCard.vue'
+import DrillReviewCard from '../components/drill/DrillReviewCard.vue'
+import DrillOptionPanel from '../components/drill/DrillOptionPanel.vue'
+import DrillProblemCard from '../components/drill/DrillProblemCard.vue'
+import DrillSideNotes from '../components/drill/DrillSideNotes.vue'
 import {
   MASTERY_PCT,
   MASTERY_WINDOW,
@@ -515,4 +515,4 @@ watch(drillLevel, (next) => {
   </div>
 </template>
 
-<style scoped src="./styles/drill-view.css"></style>
+<style scoped src="../styles/drill/view.css"></style>

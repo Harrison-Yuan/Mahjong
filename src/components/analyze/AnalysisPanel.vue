@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import TileFace from './TileFace.vue'
-import type { DiscardCandidate, HandAnalysis, ScoreSheet, Wait } from '../api'
+import TileFace from '../common/TileFace.vue'
+import type { DiscardCandidate, HandAnalysis, ScoreSheet, Wait } from '../../api'
 
 defineProps<{
   analysis: HandAnalysis
@@ -186,4 +186,4 @@ function candidateShantenText(c: DiscardCandidate): string {
   </aside>
 </template>
 
-<style scoped src="./styles/analysis-panel.css"></style>
+<style scoped src="../../styles/analyze/panel.css"></style>

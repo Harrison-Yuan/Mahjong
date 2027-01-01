@@ -24,7 +24,7 @@
 - 引擎：`crates/mahjong-core`（Rust，纯逻辑，无 IO）
 - 应用（Tauri 2 + Vue 3 + Three.js）已拍平到**仓库根**，不再有 `apps/desktop` 这层：
   - IPC 层（Rust crate `mahjong-app`）：`src-tauri/src/{drill,play,learn,lib}.rs`
-  - 前端类型：`src/api/{drill,play,table,learn}.ts`，经 `src/api.ts` 汇聚（组件里一律 `from '../api'`，**没有 `src/api/index.ts`**）
+  - 前端类型：`src/api/{drill,play,table,learn}.ts`，经 `src/api/index.ts` 汇聚（`views/` 里 `from '../api'`，`components/<feature>/` 里 `from '../../api'`）
   - 前端包与打包配置也在根：`package.json` / `index.html` / `vite.config.ts` / `tsconfig.json`
 - 校准/实验脚本：`crates/mahjong-core/examples/{calibration,bot_arena,strength_probe}.rs`
 - 设计文档（含 roadmap）：`docs/design.md`
@@ -98,9 +98,9 @@ cargo run --release -q -p mahjong-core --example strength_probe -- all 10
 - `src/composables/useRank.ts`：`DRILL_LEVELS=7`、`drillLevelOfRank(rankIndex)`、模块级 `drillLevel` computed（只依赖 `bestId`，不依赖判据重算，任何页面可直接 import）。
 - `src/composables/useDrillProgress.ts`：`WrongItem.level?`（缺省按 4）+ `recordAnswer(..., level=4)`。
   - **关键决定**：错题本**沿用登记时的档位**，不用当前段位重出。因为引擎保证的是「同 seed **同强度**才同一题」，换档复习 = 换一副牌，就失去间隔重复的意义。
-- `src/components/DrillView.vue`：新增 `.level-bar` 段位联动条（档位 chip + 引擎给的 focus/skip + 「看天梯 →」）；`fetchQuestion(kind, seed?, at?)`；`questionLevel` 单独记录用于入错题本；`watch(drillLevel)` 换档只影响下一题。
+- `src/views/DrillView.vue`：新增 `.level-bar` 段位联动条（档位 chip + 引擎给的 focus/skip + 「看天梯 →」）；`fetchQuestion(kind, seed?, at?)`；`questionLevel` 单独记录用于入错题本；`watch(drillLevel)` 换档只影响下一题。
 - `src/App.vue`：`<DrillView :initial-kind="drillKind" @goto="mode = $event" />`。
-- `src/components/styles/drill-view.css`：`.level-bar/.level-bar-head/.level-chip/.level-link/.level-focus/.level-skip` + 窄屏去掉 `margin-left:auto`。
+- `src/styles/drill/view.css`：`.level-bar/.level-bar-head/.level-chip/.level-link/.level-focus/.level-skip` + 窄屏去掉 `margin-left:auto`。
 
 ### 2.3 模型常量单一来源（防「校准脚本和模型各说一套」）
 
@@ -319,12 +319,12 @@ peakRank / demoteInDays / season / seasonHistory   // 新增导出
 
 ## 7. 前端 / CSS 的既有坑（都会咬人）
 
-- `components/play/styles/*.css` 与 `src/styles.css` 是**非 scoped 全局 CSS**（通过 `<style src>` 引），里面写 `:deep()` 是死代码。
-- `components/drill/DrillProblemCard.vue` **没有 style 块** → 父组件的 scoped 样式命不中它内部元素，它的样式必须放 `src/styles.css`（`.defense*` 已在那儿）。
-- `DrillView.vue` 用的是 `<style scoped src="./styles/drill-view.css">` → 改 DrillView 自己模板的样式就加到这个文件末尾（`.level-bar` 已在）。
+- 样式分两类：`src/styles/global.css`（`main.ts` import）、`src/styles/play/*.css` 与 `src/styles/learn/view-*.css`（view 里 `import '../styles/...'`）都是**非 scoped 全局 CSS**，里面写 `:deep()` 是死代码；只有 `src/styles/{drill,replay,analyze}/*.css` 是 `<style scoped src>`。
+- `src/components/drill/DrillProblemCard.vue` **没有 style 块** → 父组件的 scoped 样式命不中它内部元素，它的样式必须放 `src/styles/global.css`（`.defense*` 已在那儿）。
+- `src/views/DrillView.vue` 用的是 `<style scoped src="../styles/drill/view.css">` → 改 DrillView 自己模板的样式就加到这个文件末尾（`.level-bar` 已在）。
 - 练习页键盘选牌是 **← / →**，不是上下。
 - `DefenseFeedbackView` 没有 `chosen` 字段，「你选的那张」靠前端 `lastAnswer` 传进去。
-- 上一轮修过的真 bug：窄视口横屏 `.center-hud` 缺 `bottom:auto` 会被拉成竖带（`play/styles/responsive.css`）。
+- 上一轮修过的真 bug：窄视口横屏 `.center-hud` 缺 `bottom:auto` 会被拉成竖带（`src/styles/play/responsive.css`）。
 
 ---
 

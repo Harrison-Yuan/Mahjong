@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import type { DrillFeedbackView, DrillQuestionView } from '../../api'
-import TileFace from '../TileFace.vue'
+import TileFace from '../common/TileFace.vue'
 import DrillShantenBreakdown from './DrillShantenBreakdown.vue'
 
 const props = defineProps<{
@@ -534,4 +534,4 @@ onMounted(() => {
   </div>
 </template>
 
-<style scoped src="../styles/drill-feedback.css"></style>
+<style scoped src="../../styles/drill/feedback.css"></style>

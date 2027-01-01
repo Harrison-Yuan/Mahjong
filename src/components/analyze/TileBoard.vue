@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import TileFace from './TileFace.vue'
-import type { PlayerView, TableView } from '../api'
+import TileFace from '../common/TileFace.vue'
+import type { PlayerView, TableView } from '../../api'
 
 const props = defineProps<{
   table: TableView

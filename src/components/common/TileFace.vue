@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { TileSuit } from '../api'
+import type { TileSuit } from '../../api'
 
 const props = withDefaults(
   defineProps<{

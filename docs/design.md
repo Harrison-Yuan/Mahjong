@@ -819,32 +819,25 @@ pub struct HeuristicBot;   // 加入大牌路线 / 鸡牌 / 防守（默认对�
 
 ### 6.2 前端结构（Vue3 + TS）
 
+> 早期草案里的 `stores/`（Pinia）、`pages/`、`i18n/` 均未采用：视图态放 `composables/`，页面即 `views/`。下表是当前实际结构。
+
 ```
 src/
-├─ main.ts, App.vue, router.ts
-├─ api/            # 由 tauri-specta 生成的 bindings.ts 封装
-├─ stores/         # table.ts / analysis.ts / profile.ts（Pinia）
+├─ main.ts / App.vue / settlement.ts   # 入口与界面态路由（mode 切换，无 vue-router）
+├─ api/            # 手写 TS 类型 + invoke 封装：table / play / learn / drill，index.ts 汇聚
+├─ views/          # 页面壳：AnalyzeView / DrillView / PlayView / ReplayView / LearnView / RankView
 ├─ components/
-│  ├─ tile/TileFace.vue        # SVG 牌面（万/筒/条，高对比、可读性优先）
-│  ├─ tile/MeldGroup.vue
-│  ├─ board/TileBoard.vue      # 四家布局、牌河、副露、当前行动指示
-│  ├─ board/DiscardRiver.vue
-│  ├─ analysis/AnalysisPanel.vue   # 向听/进张/听牌/牌型潜力
-│  ├─ analysis/AdviceCard.vue      # 打牌优先级 + 理由列表
-│  ├─ analysis/RouteCard.vue       # 速度路线 vs 大牌路线
-│  ├─ analysis/TenpaiList.vue      # 胡牌类型 + 番数 + 自摸/点胡可行性
-│  ├─ opponent/OpponentPanel.vue   # 每家：疑似牌型、危险牌热区、证据链
-│  ├─ scoring/ScoreSheet.vue       # 逐项计分单（番/豆/鸡/查叫）
-│  ├─ scoring/FanBadge.vue
-│  └─ chicken/ChickenTracker.vue   # 幺鸡/乌骨鸡/翻牌鸡/金鸡/冲锋鸡状态
-├─ pages/
-│  ├─ Home.vue       # 今日目标、能力概览
-│  ├─ Drill.vue      # 随机牌局分析（核心页）
-│  ├─ Play.vue       # 对局演练（vs 3 bots，提示可开关）
-│  ├─ Book.vue       # 牌型图鉴（番型/鸡/豆/术语）
-│  ├─ Review.vue     # 复盘 + 错题本
-│  └─ Me.vue         # 成长：等级/统计/设置
-└─ i18n/             # 文案与 reasons code 映射
+│  ├─ common/      # TileFace / TileBack（SVG 牌面）、AppKeysModal
+│  ├─ analyze/     # AnalysisPanel（向听/进张/听牌/计分单）、TileBoard（四家布局）
+│  ├─ play/        # PlayTable3D + Play3DStage（Three.js）、PlayHeader / PlayActionBar / PlayControls
+│  │               #   / PlayCoachSide / PlayRiverLine / PlaySettlement / PlayFallbackBoard
+│  ├─ replay/      # ReplayBoard
+│  ├─ drill/       # DrillProblemCard / DrillOptionPanel / DrillFeedbackPanel / DrillShantenBreakdown
+│  │               #   / DrillPurposeCard / DrillReviewCard / DrillSideNotes
+│  └─ learn/       # Learn{Basics,Patterns,Tenpai,Decision,Advanced,Terms}Chapter、LearnVariantCard
+├─ composables/    # useRank / useDrillProgress / usePlayKeyboard / useReplayHistory / variantStandards
+├─ three/          # tableScene.ts / seatPiles.ts（Three.js 场景与牌堆）
+└─ styles/         # global.css + 按 feature 分目录（play / drill / learn / replay / analyze）
 ```
 
 交互原则：

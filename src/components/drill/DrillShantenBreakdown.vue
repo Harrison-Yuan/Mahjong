@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ShantenFeedbackView } from '../../api'
-import TileFace from '../TileFace.vue'
+import TileFace from '../common/TileFace.vue'
 
 const props = defineProps<{ fb: ShantenFeedbackView }>()
 const fb = computed(() => props.fb)

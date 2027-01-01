@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { PlayStateView } from '../api'
-import { MahjongTableScene } from '../three/tableScene'
+import type { PlayStateView } from '../../api'
+import { MahjongTableScene } from '../../three/tableScene'
 
 const props = defineProps<{
   state: PlayStateView

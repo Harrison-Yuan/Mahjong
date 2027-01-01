@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import AnalysisPanel from './AnalysisPanel.vue'
-import TileBoard from './TileBoard.vue'
+import AnalysisPanel from '../components/analyze/AnalysisPanel.vue'
+import TileBoard from '../components/analyze/TileBoard.vue'
 import {
   analyzeHand,
   currentTable,

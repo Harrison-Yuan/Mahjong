@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { DrillFeedbackView, DrillKindKey, DrillQuestionView } from '../../api'
-import TileFace from '../TileFace.vue'
+import TileFace from '../common/TileFace.vue'
 import DrillFeedbackPanel from './DrillFeedbackPanel.vue'
 import DrillOptionPanel from './DrillOptionPanel.vue'
 

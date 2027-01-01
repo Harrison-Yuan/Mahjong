@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import ReplayBoard from './replay/ReplayBoard.vue'
+import ReplayBoard from '../components/replay/ReplayBoard.vue'
 import {
   replayAt,
   replayStats,
@@ -343,4 +343,4 @@ onBeforeUnmount(() => {
   </div>
 </template>
 
-<style scoped src="./styles/replay-view.css"></style>
+<style scoped src="../styles/replay/view.css"></style>
