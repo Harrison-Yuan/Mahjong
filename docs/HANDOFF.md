@@ -12,9 +12,9 @@
 | `cargo check -p mahjong-app` | **通过**（dev profile，含新增的 `drill_profile` 命令） |
 | `npx vue-tsc --noEmit` | **通过（无输出）** |
 | `npx vite build` | **通过**（901 kB 主包，chunk 警告为既有问题） |
-| git | 已提交（未推送，环境连不上 github.com），远端 HEAD = `0899ccd` |
+| git | 已提交并推送，本地 main = origin/main，工作区干净 |
 | 本轮结论 | 防守权重扫描最优 = **0（完全关闭）**；默认已改 0.0，基线已重跑（§3、§4） |
-| 仍未做 | 推送：已本地提交，但提交时环境无法连接 github.com:443，需在有网环境 `git push` |
+| 仍未做 | 无：P0 / P1 / P2 已全部完成并推送（本轮未在本机真机上走查 UI） |
 
 ---
 
@@ -229,7 +229,7 @@ peakRank / demoteInDays / season / seasonHistory   // 新增导出
 | 已完成（2027-01-02） | P1 RankView 接 v2 / 过时文案 / `1.55%` 等陈旧数字 / `meta.ts` 常数 / `learn.rs` 与 `phase.rs` 文案 | §3.2（原 §5.1 清单已全部清理） |
 | 已完成（2027-01-02） | P1 三玩法分标准 | 新建 `apps/desktop/src/composables/variantStandards.ts`（`gate.source ∈ measured｜public｜unset`）：捉鸡各级从 `RANKS` 反推为 `measured`；川麻/国标 7 级全部 `unset` + 指标口径对照 / 为什么测不出 / 缺什么模块 / 公开参照；在 RankView 底部渲染对照矩阵与两张详情卡。不写任何编造阈值 |
 | 已完成（2027-01-02） | P2 删临时探针 | 已删 `crates/mahjong-core/examples/strength_probe.rs` |
-| 已完成（提交） / 待推送 | 提交推送 | 2027-01-02 已本地提交（45 files）；推送时环境连不上 github.com:443，待网络恢复后 `git push` |
+| 已完成（2027-01-02） | 提交推送 | 已提交并推送到 origin/main（45 files），工作区干净 |
 
 > 另：`crates/mahjong-core/src/advisor.rs:1151` 的「200 局随机发牌」是**测试注释**，与基线统计无关，别误改。
 
