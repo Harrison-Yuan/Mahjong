@@ -55,13 +55,15 @@
 
 ```bash
 git clone https://github.com/Harrison-Yuan/Mahjong.git
-cd Mahjong/apps/desktop && pnpm install && pnpm dev
+cd Mahjong && pnpm install && pnpm dev
 ```
 
 ```bash
 pnpm build          # 类型检查 + 打包
 pnpm android:apk    # 打 Android debug APK
 ```
+
+根目录是 pnpm workspace，一条命令管到 `apps/desktop`；构建、Android 打包同理，不用再 `cd` 进子目录。
 
 第一次打开照这个顺序走：**教学** 扫一遍 → **练习** 从 ① 开始做 10 题 → 复习卡有到期就复习 → **对局** 打几局 → **复盘** 看放铳那几手。
 

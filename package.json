@@ -1,0 +1,19 @@
+{
+  "name": "mahjong",
+  "private": true,
+  "version": "0.1.0",
+  "description": "巅峰麻将 monorepo：Rust 引擎 + Tauri 桌面前端",
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "dev": "pnpm --filter mahjong-desktop run dev",
+    "dev:web": "pnpm --filter mahjong-desktop run dev:web",
+    "build": "pnpm --filter mahjong-desktop run build",
+    "preview": "pnpm --filter mahjong-desktop run preview",
+    "android:clean": "pnpm --filter mahjong-desktop run android:clean",
+    "android:apk": "pnpm --filter mahjong-desktop run android:apk",
+    "android:apk:release": "pnpm --filter mahjong-desktop run android:apk:release",
+    "android:aab": "pnpm --filter mahjong-desktop run android:aab",
+    "test:core": "cargo test -p mahjong-core",
+    "check:app": "cargo check -p mahjong-app"
+  }
+}

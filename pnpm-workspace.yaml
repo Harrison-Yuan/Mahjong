@@ -1,0 +1,7 @@
+packages:
+  - 'apps/*'
+
+# pnpm 11+ 移除了 onlyBuiltDependencies，改用 allowBuilds。
+# strictDepBuilds 默认为 true，未显式批准的依赖构建脚本会让安装直接失败。
+allowBuilds:
+  esbuild: true
