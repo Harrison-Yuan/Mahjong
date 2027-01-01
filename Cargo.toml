@@ -2,7 +2,7 @@
 resolver = "2"
 members = [
     "crates/mahjong-core",
-    "apps/desktop/src-tauri",
+    "src-tauri",
 ]
 
 [workspace.package]

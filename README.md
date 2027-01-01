@@ -63,7 +63,7 @@ pnpm build          # 类型检查 + 打包
 pnpm android:apk    # 打 Android debug APK
 ```
 
-根目录是 pnpm workspace，一条命令管到 `apps/desktop`；构建、Android 打包同理，不用再 `cd` 进子目录。
+全部命令都在仓库根跑：前端 `src/`、Tauri 壳 `src-tauri/`、引擎 `crates/mahjong-core/` 平铺在同一层，没有 `apps/` 嵌套。
 
 第一次打开照这个顺序走：**教学** 扫一遍 → **练习** 从 ① 开始做 10 题 → 复习卡有到期就复习 → **对局** 打几局 → **复盘** 看放铳那几手。
 
@@ -86,9 +86,9 @@ pnpm android:apk    # 打 Android debug APK
 **分层**：规则与算法 100% 在 Rust 引擎里，前端一行麻将逻辑都不写，避免前后端两套口径漂移。
 
 ```
-mahjong-core（纯 Rust，无 IO / 无 Tauri 依赖）
-   → apps/desktop/src-tauri（Tauri 薄壳：命令转发 + DTO）
-   → apps/desktop/src（Vue 3 + TypeScript + Three.js）
+crates/mahjong-core（纯 Rust 引擎，无 IO / 无 Tauri 依赖）
+   → src-tauri（Tauri 薄壳：命令转发 + DTO）
+   → src（Vue 3 + TypeScript + Three.js）
 ```
 
 引擎 24 个模块，共 152 个单元测试 + 16 个集成牌局测试。只用引擎：

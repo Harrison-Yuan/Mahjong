@@ -22,9 +22,10 @@
 
 - 仓库根：`/Volumes/ZHITI/myDocument/Mahjong`
 - 引擎：`crates/mahjong-core`（Rust，纯逻辑，无 IO）
-- 桌面端：`apps/desktop`（Tauri 2 + Vue 3 + Three.js）
-  - IPC 层：`apps/desktop/src-tauri/src/{drill,play,learn,lib}.rs`
-  - 前端类型：`apps/desktop/src/api/{drill,play,table,learn}.ts`，经 `src/api.ts` 汇聚（组件里一律 `from '../api'`，**没有 `src/api/index.ts`**）
+- 应用（Tauri 2 + Vue 3 + Three.js）已拍平到**仓库根**，不再有 `apps/desktop` 这层：
+  - IPC 层（Rust crate `mahjong-app`）：`src-tauri/src/{drill,play,learn,lib}.rs`
+  - 前端类型：`src/api/{drill,play,table,learn}.ts`，经 `src/api.ts` 汇聚（组件里一律 `from '../api'`，**没有 `src/api/index.ts`**）
+  - 前端包与打包配置也在根：`package.json` / `index.html` / `vite.config.ts` / `tsconfig.json`
 - 校准/实验脚本：`crates/mahjong-core/examples/{calibration,bot_arena,strength_probe}.rs`
 - 设计文档（含 roadmap）：`docs/design.md`
 
@@ -34,12 +35,13 @@
 cargo test --release -p mahjong-core --lib
 cargo check -p mahjong-app
 
-cd apps/desktop
-npm_config_cache=/tmp/npmcache npx vue-tsc --noEmit
-npm_config_cache=/tmp/npmcache npx vite build
+# 以下全部在仓库根执行（前端包已拍平到根）
+pnpm vue-tsc --noEmit
+pnpm vite build
+# 或合成一步：pnpm build
 ```
 
-> **坑**：直接 `npx ...` 会因 npm 要写 `/Volumes/ZHITI/cache/npm/_logs` 触发 TRAE 沙箱 `hit restricted` 而假失败。必须加 `npm_config_cache=/tmp/npmcache`。
+> **坑**：直接 `npx ...` 会因 npm 要写 `/Volumes/ZHITI/cache/npm/_logs` 触发 TRAE 沙箱 `hit restricted` 而假失败。用 `pnpm exec` 代替 `npx`，或加 `npm_config_cache=/tmp/npmcache`。
 
 ### 实测/校准命令
 
@@ -267,7 +269,7 @@ peakRank / demoteInDays / season / seasonHistory   // 新增导出
 | 已完成（2027-01-02） | P0 防守最优档扫描 + 默认关闭防守权重 | §3，`ExpertBot::default().defense_scale = 0.0` |
 | 已完成（2027-01-02） | P0 段位门槛重定 + 放铳率降级为参考 | §3.2 |
 | 已完成（2027-01-02） | P1 RankView 接 v2 / 过时文案 / `1.55%` 等陈旧数字 / `meta.ts` 常数 / `learn.rs` 与 `phase.rs` 文案 | §3.2（原 §5.1 清单已全部清理） |
-| 已完成（2027-01-02） | P1 三玩法分标准 | 新建 `apps/desktop/src/composables/variantStandards.ts`（`gate.source ∈ measured｜public｜unset`）：捉鸡各级从 `RANKS` 反推为 `measured`；川麻/国标 7 级全部 `unset` + 指标口径对照 / 为什么测不出 / 缺什么模块 / 公开参照；在 RankView 底部渲染对照矩阵与两张详情卡。不写任何编造阈值 |
+| 已完成（2027-01-02） | P1 三玩法分标准 | 新建 `src/composables/variantStandards.ts`（`gate.source ∈ measured｜public｜unset`）：捉鸡各级从 `RANKS` 反推为 `measured`；川麻/国标 7 级全部 `unset` + 指标口径对照 / 为什么测不出 / 缺什么模块 / 公开参照；在 RankView 底部渲染对照矩阵与两张详情卡。不写任何编造阈值 |
 | 已完成（2027-01-02） | P2 删临时探针 | 已删 `crates/mahjong-core/examples/strength_probe.rs` |
 | 已完成（2027-01-02） | 提交推送 | 已提交并推送到 origin/main（45 files），工作区干净 |
 

@@ -11,12 +11,12 @@ dist/
 .pnpm-store/
 
 # Tauri / 移动端生成产物
-apps/desktop/src-tauri/gen/schemas/
-apps/desktop/src-tauri/gen/android/build/
-apps/desktop/src-tauri/gen/android/app/build/
-apps/desktop/src-tauri/gen/android/.gradle/
-apps/desktop/src-tauri/gen/android/local.properties
-apps/desktop/src-tauri/gen/android/.idea/
+src-tauri/gen/schemas/
+src-tauri/gen/android/build/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/local.properties
+src-tauri/gen/android/.idea/
 
 # IDE / OS
 .DS_Store
@@ -24,4 +24,4 @@ apps/desktop/src-tauri/gen/android/.idea/
 .vscode/
 
 # 3D 牌桌调试探针：本地单开一页跑 MahjongTableScene，不入库
-apps/desktop/.probe/
+.probe/

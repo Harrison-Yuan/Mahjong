@@ -303,14 +303,14 @@ lian_zhuang_stackable = true                                   # 连庄 +1 番�
 ### 3.2 分层架构
 
 ```
-┌──────────────────────── 前端 apps/desktop/src (Vue3 + TS + Vite) ────────────────────────┐
+┌──────────────────────── 前端 src (Vue3 + TS + Vite) ─────────────────────────────────────┐
 │ 页面: 随机牌局分析 / 对局演练 / 牌型图鉴 / 复盘 / 我的成长                                   │
 │ 组件: 牌桌 TileBoard · 牌面 Tile(SVG) · 分析面板 AnalysisPanel · 推荐卡 AdviceCard          │
 │       Scoring 计分单 · 对手推断 OpponentPanel · 鸡豆追踪 ChickenTracker                      │
 │ 状态: Pinia store（只存视图态，牌局真值始终在 Rust 侧）                                      │
 └───────────────▲──────────────── invoke<T>(cmd) / event 推送 ───────────────┬───────────────┘
                 │                                                          │
-┌───────────────┴──────────────── Tauri 2 壳 apps/desktop/src-tauri ────────▼───────────────┐
+┌───────────────┴──────────────── Tauri 2 壳 src-tauri ────────▼────────────────────────────┐
 │ command 层（薄）: serde 参数/返回值、错误映射、AppState<Mutex<Session>>、异步 spawn_blocking │
 │ 能力: 文件/本地 SQLite、窗口与菜单、Android 生命周期                                        │
 └──────────────────────────────────★ 纯 Rust 依赖 ★──────────────────────────────────────────┘
@@ -367,7 +367,7 @@ Mahjong/
 └─ data/rules/*.toml               # 规则预设（可外置热更新）
 ```
 
-> Android 复用 `apps/desktop` 同一前端与 `src-tauri` 壳，由 `tauri android` 初始化 `gen/android` 工程，无需第二套代码。若后续要独立目录，再拆 `apps/mobile`。
+> Android 复用仓库根的同一前端 `src/` 与 `src-tauri/` 壳，由 `tauri android` 初始化 `gen/android` 工程，无需第二套代码。若后续要独立目录，再拆 `apps/mobile`。
 
 ---
 
@@ -795,7 +795,7 @@ pub struct HeuristicBot;   // 加入大牌路线 / 鸡牌 / 防守（默认对�
 
 ### 6.1 命令（commands）列表
 
-所有 command 位于 `apps/desktop/src-tauri/src/commands.rs`，薄封装核心逻辑；DTO 用 `tauri-specta` 导出 TS 类型。
+所有 command 位于 `src-tauri/src/`（lib.rs 注册命令，按域拆 play/learn/drill.rs），薄封装核心逻辑；DTO 用 `tauri-specta` 导出 TS 类型。
 
 | Command | 入参 → 出参 | 说明 | 同步/异步 |
 | --- | --- | --- | --- |
@@ -820,7 +820,7 @@ pub struct HeuristicBot;   // 加入大牌路线 / 鸡牌 / 防守（默认对�
 ### 6.2 前端结构（Vue3 + TS）
 
 ```
-apps/desktop/src/
+src/
 ├─ main.ts, App.vue, router.ts
 ├─ api/            # 由 tauri-specta 生成的 bindings.ts 封装
 ├─ stores/         # table.ts / analysis.ts / profile.ts（Pinia）

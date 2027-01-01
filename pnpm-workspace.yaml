@@ -1,5 +1,5 @@
-packages:
-  - 'apps/*'
+# 仓库只有一个 JS 包（根 package.json），不再需要 packages 列表。
+# 本文件仅保留 pnpm 设置。
 
 # pnpm 11+ 移除了 onlyBuiltDependencies，改用 allowBuilds。
 # strictDepBuilds 默认为 true，未显式批准的依赖构建脚本会让安装直接失败。
