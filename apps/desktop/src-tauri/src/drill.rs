@@ -79,6 +79,8 @@ pub struct ShantenFeedbackView {
     pub meld_groups: Vec<ShantenGroupView>,
     pub taatsu_groups: Vec<ShantenGroupView>,
     pub pair_group: Option<Vec<TileView>>,
+    /// 形状合格但没进公式的搭子（面子+搭子已满 4 块，或将牌只算一对），页面要写明原因
+    pub surplus_groups: Vec<ShantenGroupView>,
     pub leftovers: Vec<TileView>,
     pub shape_notes: Vec<String>,
     pub message: String,
@@ -524,6 +526,14 @@ pub fn answer_drill(answer: u32, state: State<'_, DrillState>) -> Result<DrillFe
                         .pair
                         .as_ref()
                         .map(|g| g.iter().copied().map(tile_view).collect()),
+                    surplus_groups: dec
+                        .surplus
+                        .iter()
+                        .map(|g| ShantenGroupView {
+                            tiles: g.iter().copied().map(tile_view).collect(),
+                            kind: shanten::taatsu_label(g).to_string(),
+                        })
+                        .collect(),
                     leftovers: dec.leftovers.iter().copied().map(tile_view).collect(),
                     shape_notes: fb.shape_notes.clone(),
                     message: fb.message,

@@ -1,12 +1,42 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { ShantenFeedbackView } from '../../api'
 import TileFace from '../TileFace.vue'
 
-defineProps<{ fb: ShantenFeedbackView }>()
+const props = defineProps<{ fb: ShantenFeedbackView }>()
+const fb = computed(() => props.fb)
+
+/** 公式能算的块数上限（面子 + 搭子），与引擎 `shanten::MAX_BLOCKS` 同一口径 */
+const MAX_BLOCKS = 4
+const blockCount = computed(() => fb.value.melds + fb.value.taatsu)
+
+/** 富余块：形状合格，但面子 + 搭子已满 4 块，所以没进公式 */
+const surplusReason = computed(() => {
+  if (!fb.value.surplusGroups.length) return ''
+  return `面子 + 搭子已算满 ${blockCount.value} 块，和牌只要 4 组 + 1 将，第 ${
+    blockCount.value + 1
+  } 块起不再计入公式`
+})
+
+/** 真浮牌：未用牌里扣掉富余块占用的张数（按张数扣，同种牌多张要逐张扣） */
+const floaters = computed(() => {
+  const used = new Map<number, number>()
+  for (const g of fb.value.surplusGroups) {
+    for (const t of g.tiles) used.set(t.index, (used.get(t.index) ?? 0) + 1)
+  }
+  return fb.value.leftovers.filter((t) => {
+    const left = used.get(t.index) ?? 0
+    if (left > 0) {
+      used.set(t.index, left - 1)
+      return false
+    }
+    return true
+  })
+})
 </script>
 
 <template>
-  <!-- 向听拆解：具体面子 / 搭子 / 将牌 / 未用牌 -->
+  <!-- 向听拆解：具体面子 / 搭子 / 将牌 / 富余块 / 未用牌 -->
   <div class="breakdown">
     <div class="breakdown-chip">
       <span class="breakdown-num">{{ fb.melds }}</span>
@@ -92,18 +122,40 @@ defineProps<{ fb: ShantenFeedbackView }>()
         </div>
       </div>
 
-      <div v-if="fb.leftovers.length" class="decomp-row">
+      <div v-if="fb.surplusGroups.length" class="decomp-row">
+        <span class="decomp-label">富余块</span>
+        <div class="decomp-groups">
+          <span
+            v-for="(g, gi) in fb.surplusGroups"
+            :key="`surplus-${gi}`"
+            class="block-group block-group--surplus"
+          >
+            <TileFace
+              v-for="(t, ti) in g.tiles"
+              :key="ti"
+              :index="t.index"
+              :suit="t.suit"
+              :rank="t.rank"
+              size="xs"
+            />
+            <span class="block-kind">{{ g.kind }}</span>
+          </span>
+          <span class="surplus-reason">{{ surplusReason }}</span>
+        </div>
+      </div>
+
+      <div v-if="floaters.length" class="decomp-row">
         <span class="decomp-label">未用牌</span>
         <div class="decomp-groups">
           <TileFace
-            v-for="(t, ti) in fb.leftovers"
+            v-for="(t, ti) in floaters"
             :key="`left-${ti}`"
             :index="t.index"
             :suit="t.suit"
             :rank="t.rank"
             size="xs"
           />
-          <span class="muted">按浮牌处理，不参与公式</span>
+          <span class="muted">纯浮牌：连搭子都算不上，不参与公式</span>
         </div>
       </div>
 
@@ -114,7 +166,8 @@ defineProps<{ fb: ShantenFeedbackView }>()
 
       <p class="decomp-note">
         怎么算：① 每个完整面子（顺子 / 刻子）使向听减 2；② 每个搭子（两面 / 嵌张 / 边张 / 对子搭）减
-        1；③ 有将牌再减 1。引擎枚举所有拆法，取向听最小的拆解（同分优先面子更多），代入公式 8 −
+        1；③ 有将牌再减 1；④ 面子 + 搭子合计最多算 {{ MAX_BLOCKS }} 块（和牌只需 4 组 + 1 将），第
+        {{ MAX_BLOCKS + 1 }} 块起形状再合格也不进公式，会列在「富余块」里。引擎枚举所有拆法，取向听最小的拆解（同分优先面子更多），代入公式 8 −
         2×面子 − 搭子 − 将。
       </p>
     </div>
@@ -173,6 +226,19 @@ defineProps<{ fb: ShantenFeedbackView }>()
   margin: 2px 0 0;
   font-size: 11.5px;
   line-height: 1.65;
+  color: var(--ink-dim);
+}
+
+/* 富余块：形状合格但没进公式，用虚线框与实算块区分开 */
+.block-group--surplus {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
+.surplus-reason {
+  flex: 1 1 180px;
+  font-size: 11.5px;
+  line-height: 1.6;
   color: var(--ink-dim);
 }
 

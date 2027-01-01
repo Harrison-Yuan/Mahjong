@@ -115,6 +115,8 @@ export interface ShantenFeedbackView {
   meldGroups: ShantenGroupView[]
   taatsuGroups: ShantenGroupView[]
   pairGroup: TileView[] | null
+  /** 富余块：形状合格但没进公式的搭子（面子+搭子已满 4 块，或将牌只算一对） */
+  surplusGroups: ShantenGroupView[]
   leftovers: TileView[]
   shapeNotes: string[]
   message: string

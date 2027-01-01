@@ -172,7 +172,7 @@ onMounted(() => {
       {{ feedbackMessage }}
     </p>
 
-    <!-- 向听拆解：具体面子 / 搭子 / 将牌 / 未用牌 -->
+    <!-- 向听拆解：具体面子 / 搭子 / 将牌 / 富余块 / 未用牌 -->
     <DrillShantenBreakdown v-if="shantenFeedback" :fb="shantenFeedback" />
 
     <!-- 弃牌候选表 -->

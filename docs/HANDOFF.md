@@ -8,12 +8,12 @@
 
 | 项 | 状态 |
 | --- | --- |
-| `cargo test --release -p mahjong-core --lib` | **149 passed / 0 failed** |
+| `cargo test --release -p mahjong-core --lib` | **152 passed / 0 failed** |
 | `cargo check -p mahjong-app` | **通过**（dev profile，含新增的 `drill_profile` 命令） |
 | `npx vue-tsc --noEmit` | **通过（无输出）** |
 | `npx vite build` | **通过**（901 kB 主包，chunk 警告为既有问题） |
 | git | 已提交并推送，本地 main = origin/main，工作区干净 |
-| 本轮结论 | 防守权重扫描最优 = **0（完全关闭）**；默认已改 0.0，基线已重跑（§3、§4） |
+| 本轮结论 | 防守权重扫描最优 = **0（完全关闭）**；默认已改 0.0，基线已重跑（§3、§4）；向听拆解补「富余块」原因说明（§3.3） |
 | 仍未做 | 无：P0 / P1 / P2 已全部完成并推送（本轮未在本机真机上走查 UI） |
 
 ---
@@ -178,6 +178,26 @@ peakRank / demoteInDays / season / seasonHistory   // 新增导出
 - 段位门槛（`useRank.ts`）：删掉 `dealInRatePctAtMost` 判据与 `atMostFill`。钻石 = defense≥80 + read≥75 + 20 局 + 场均净分≥−1；巅峰 = 50 局 + 场均净分≥3 + 和牌率≥30% + 八类全掌握。放铳率在 RankView 的实测卡片标注「仅参考 · 不判级」，口径说明新增「放铳率为什么不作判据」一条。
 - RankView 接入 v2：星级（`starsOf`）、历史最高（`peakRank`）、当前赛季 + 赛季归档（`season/seasonHistory`）、保级倒计时（`demoteInDays`）、每级 `percentile`；修正「段位只升不降」→ 保级观察 3 天。
 - 教学文案对齐：`learn.rs`（现物非绝对安全 / 收手只在明确威胁下 / 旧 10 万局统计标注采集口径）、`phase.rs`（`Stage::focus`、`defense_lambda` 注释）、`meta.ts` defense 卡（听牌分常量 `0/4/27/73/88` + 每张 `5.4/5.1/4.1/1.3/0` + 末盘 4 + 封顶 94；现物按 0.45 折算；修正「点炮损失近自摸三倍」的错账——实际点胡只赔一家 ×1、别人自摸三家各赔 ×2）、`drill.rs:416` 注释、`RankView.vue` 口径说明（12000 局实测数字、`MAX_REPLAYS` 已 60）。
+
+### 3.3 向听拆解补「富余块」说明（用户实测反馈）
+
+用户做向听题时质疑「八九筒为什么没算」：手牌 `一二万 六七万 + 一四八九筒 + 幺鸡二三四五条`，
+引擎答 3 向听**是对的**（1 面子 + 4 搭子候选，公式只算 4 块），但旧文案把八九筒列进
+「未用牌 … 按浮牌处理，不参与公式」，读起来像它根本不算搭子——**是文案错，不是算法错**。
+实测对照（`/tmp` 临时工程，未入库）：去掉一万二万或去掉八筒九筒，向听都仍是 3，证明两者同分互换。
+
+- `shanten.rs`：新增 `pub const MAX_BLOCKS`（= `MAX_MELDS` = 4，公式能算的面子+搭子块数上限）；
+  `StandardDecomposition` 新增 `surplus: Vec<Vec<Tile>>`，由 `surplus_groups()` 在**浮牌内部**
+  做位掩码 DP，挑出不重叠、总质量最大的合格搭子组；只在 `melds + taatsu >= MAX_BLOCKS` 时非空
+  （预算没满时浮牌里不可能还有搭子，这条兜住展示口径与公式一致）。
+- `drill.rs::describe_decomposition`：新增「富余块」段并写明原因 ——
+  `富余块：八筒九筒（边张，等七筒）——面子 + 搭子已算满 4 块，和牌只要 4 组 + 1 将，第 5 块起不再计入公式`；
+  「未用牌」只剩真浮牌（一筒、四筒）。用词与 `plan_blocks::describe()` 的「富余」保持一致。
+- 前端：`ShantenFeedbackView.surplusGroups`（IPC + `api/drill.ts`）→ `DrillShantenBreakdown.vue`
+  新增「富余块」行（虚线框区分实算块）+ 原因文字；底部算法说明补第 ④ 条块数上限。
+- 新测试：`surplus_block_reports_why_a_valid_taatsu_is_not_counted`、
+  `no_surplus_block_when_budget_is_not_full`、`decomposition_names_surplus_block_and_its_reason`，
+  并在 2000 seed 的守恒测试里断言富余块 ⊆ 未用牌且形状合格（库测试 149 → **152 passed**）。
 
 ---
 

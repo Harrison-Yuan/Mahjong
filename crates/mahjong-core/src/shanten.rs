@@ -14,6 +14,9 @@ use std::collections::HashMap;
 use crate::tile::{Tile, TileCounts, KIND_COUNT, SUITED_KINDS};
 
 const MAX_MELDS: u8 = 4;
+/// 公式能算的手牌块数上限：和牌只需 4 组面子 + 1 将，所以「面子 + 搭子」合计最多算 4 块，
+/// 第 5 块起再合格也不进公式（教学解释「为什么这张没算」要用它）。
+pub const MAX_BLOCKS: u8 = MAX_MELDS;
 /// 已和牌。
 pub const WIN_SHANTEN: i8 = -1;
 
@@ -335,8 +338,11 @@ pub struct StandardDecomposition {
     pub taatsu: Vec<Vec<Tile>>,
     /// 将牌（2 张）
     pub pair: Option<Vec<Tile>>,
-    /// 未参与面子 / 搭子 / 将的牌（按当时拆法视为浮牌，用于解释公式）
+    /// 未参与面子 / 搭子 / 将的牌（用于解释公式与牌张守恒）
     pub leftovers: Vec<Tile>,
+    /// `leftovers` 里其实还能成搭子、却因块数已满而不进公式的组（教学解释用）。
+    /// 公式只算 4 块（面子 + 搭子 ≤ 4）+ 1 将，第 5 块起再合格也只能落在这里。
+    pub surplus: Vec<Vec<Tile>>,
 }
 
 fn pack_counts(counts: &TileCounts) -> u128 {
@@ -538,6 +544,70 @@ fn solve_blocks(
     best
 }
 
+/// 从浮牌里挑出「本来能成搭子、却因为块数已满没进公式」的组：
+/// 枚举两两组合，只保留 `taatsu_label` 认的四种形状，再用位掩码 DP 求不重叠的最大总质量。
+/// 浮牌最多 13 张（2^13 个状态），穷举足够便宜，且保证与保留块的取舍口径一致（同分取牌序靠前者）。
+fn surplus_groups(leftovers: &[Tile]) -> Vec<Vec<Tile>> {
+    let n = leftovers.len();
+    if n < 2 {
+        return Vec::new();
+    }
+    let mut cands: Vec<(i32, usize, Vec<Tile>)> = Vec::new();
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let mut group = vec![leftovers[i], leftovers[j]];
+            group.sort_unstable();
+            if !matches!(
+                taatsu_label(&group),
+                "两面" | "嵌张" | "边张" | "对子搭"
+            ) {
+                continue;
+            }
+            cands.push((taatsu_quality(&group), (1 << i) | (1 << j), group));
+        }
+    }
+    if cands.is_empty() {
+        return Vec::new();
+    }
+    let total = 1usize << n;
+    let mut dp = vec![i32::MIN; total];
+    let mut from = vec![usize::MAX; total];
+    let mut pick = vec![usize::MAX; total];
+    dp[0] = 0;
+    for mask in 0..total {
+        if dp[mask] == i32::MIN {
+            continue;
+        }
+        for (ci, (quality, cm, _)) in cands.iter().enumerate() {
+            if mask & cm != 0 {
+                continue;
+            }
+            let next = mask | cm;
+            if dp[mask] + quality > dp[next] {
+                dp[next] = dp[mask] + quality;
+                from[next] = mask;
+                pick[next] = ci;
+            }
+        }
+    }
+    let mut best_mask = 0usize;
+    let mut best_value = 0i32;
+    for (mask, &v) in dp.iter().enumerate() {
+        if v > best_value {
+            best_value = v;
+            best_mask = mask;
+        }
+    }
+    let mut out = Vec::new();
+    let mut cursor = best_mask;
+    while cursor != 0 && from[cursor] != usize::MAX {
+        out.push(cands[pick[cursor]].2.clone());
+        cursor = from[cursor];
+    }
+    out.sort_unstable();
+    out
+}
+
 /// 计算标准型向听的具体拆解（与 `standard_breakdown` 的 m/t/p 及向听严格一致）。
 /// 同向听拆法中优先保留高质量搭子（两面 > 对子搭 > 嵌张 > 边张），
 /// 从而让教学展示符合实战取舍（如 245 展示为 45 两面 + 未用 2，而不是 24 嵌张 + 未用 5）。
@@ -573,12 +643,16 @@ pub fn standard_decomposition(counts: &TileCounts, open_melds: u8) -> StandardDe
             (Vec::new(), Vec::new(), None, leftovers)
         }
     };
+    // 只有「块数已满」才存在富余块：预算没满时，浮牌里任何合格搭子都已经被取走了。
+    // 用这个条件兜住，保证 `surplus ⊆ leftovers` 且展示口径与公式一致。
+    let cap_hit = breakdown.melds + breakdown.taatsu >= MAX_BLOCKS;
     StandardDecomposition {
         shanten: breakdown.shanten,
         open_melds,
         melds,
         taatsu,
         pair,
+        surplus: if cap_hit { surplus_groups(&leftovers) } else { Vec::new() },
         leftovers,
     }
 }
@@ -1103,6 +1177,42 @@ mod tests {
     }
 
     #[test]
+    fn surplus_block_reports_why_a_valid_taatsu_is_not_counted() {
+        // 一二万 六七万 + 一四八九筒 + 幺鸡二三条（四五六条）：
+        // 1 面子 + 4 搭子候选，公式只能算 4 块，落选的那组边张必须被标成富余块而不是浮牌
+        let indices = [0u8, 1, 5, 6, 9, 12, 16, 17, 18, 19, 20, 21, 22];
+        let tiles: Vec<Tile> = indices.iter().map(|&i| Tile(i)).collect();
+        let d = standard_decomposition(&TileCounts::of(&tiles), 0);
+        assert_eq!(d.shanten, 3);
+        assert_eq!(d.melds.len(), 1);
+        assert_eq!(d.taatsu.len() as u8, MAX_BLOCKS - d.melds.len() as u8, "搭子应被顶到块数上限");
+        assert_eq!(d.surplus.len(), 1, "应有一组富余搭子: {:?}", d.surplus);
+        let g = &d.surplus[0];
+        assert_eq!(taatsu_label(g), "边张");
+        // 落选的一定是两组同分边张之一（一万二万 / 八筒九筒），不是凭空冒出来的形状
+        assert!(
+            g == &[Tile(0), Tile(1)] || g == &[Tile(16), Tile(17)],
+            "富余块应是边张搭子，实际 {:?}",
+            g.iter().map(|t| t.label()).collect::<Vec<_>>()
+        );
+        // 富余块必须来自未用牌，不能与已算块重复计牌
+        for &t in g {
+            assert!(d.leftovers.contains(&t), "富余块的牌应在未用牌里");
+        }
+        assert!(!group_waits(g).is_empty(), "富余搭子要能说明等哪些牌");
+    }
+
+    #[test]
+    fn no_surplus_block_when_budget_is_not_full() {
+        // 123m 456m 789m + 13p + 5s：3 面子 + 1 嵌张 = 4 块，浮牌 5s 单独不成形
+        let indices = [0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 22];
+        let tiles: Vec<Tile> = indices.iter().map(|&i| Tile(i)).collect();
+        let d = standard_decomposition(&TileCounts::of(&tiles), 0);
+        assert_eq!(d.leftovers, vec![Tile(22)]);
+        assert!(d.surplus.is_empty(), "块数没满时不该报富余块: {:?}", d.surplus);
+    }
+
+    #[test]
     fn standard_decomposition_conserves_tiles_and_matches_breakdown() {
         use crate::wall::shuffled_wall;
         for seed in 0..2000u64 {
@@ -1145,6 +1255,29 @@ mod tests {
                 rebuilt.add(t);
             }
             assert_eq!(rebuilt, counts, "seed={seed} 牌张未守恒");
+            // 富余块必须是「未用牌里真能成的搭子」，且不与已算块争牌（每种张数 ≤ 未用牌）
+            let mut surplus = TileCounts::default();
+            for g in &d.surplus {
+                assert_eq!(g.len(), 2, "seed={seed}");
+                assert!(
+                    matches!(taatsu_label(g), "两面" | "嵌张" | "边张" | "对子搭"),
+                    "seed={seed} 富余块应是合格搭子，实际 {:?}",
+                    g.iter().map(|t| t.label()).collect::<Vec<_>>()
+                );
+                for &t in g {
+                    surplus.add(t);
+                }
+            }
+            let mut floats = TileCounts::default();
+            for &t in &d.leftovers {
+                floats.add(t);
+            }
+            for kind in 0..KIND_COUNT {
+                assert!(
+                    surplus.0[kind] <= floats.0[kind],
+                    "seed={seed} 富余块张数超出未用牌"
+                );
+            }
         }
     }
 

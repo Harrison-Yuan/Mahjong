@@ -939,7 +939,9 @@ fn group_text(tiles: &[Tile]) -> String {
         .join("")
 }
 
-/// 把具体拆解拼成中文说明（面子 / 搭子 / 将牌 / 未用牌）。
+/// 把具体拆解拼成中文说明（面子 / 搭子 / 将牌 / 富余块 / 未用牌）。
+/// 「富余块」= 形状合格但没进公式的搭子，必须写明为什么不算（块数已满 / 将牌只算一对），
+/// 否则用户会以为八筒九筒这种边张根本不算搭子。用词与 `plan_blocks::describe` 的「富余」一致。
 pub fn describe_decomposition(d: &shanten::StandardDecomposition) -> String {
     let melds = if d.melds.is_empty() {
         "无".to_string()
@@ -964,18 +966,59 @@ pub fn describe_decomposition(d: &shanten::StandardDecomposition) -> String {
         .as_ref()
         .map(|g| group_text(g))
         .unwrap_or_else(|| "无".to_string());
-    let leftovers = if d.leftovers.is_empty() {
+    let mut surplus_pool: Vec<Tile> = d.surplus.iter().flatten().copied().collect();
+    let floats: Vec<Tile> = d
+        .leftovers
+        .iter()
+        .filter(|t| match surplus_pool.iter().position(|&u| u == **t) {
+            Some(i) => {
+                surplus_pool.remove(i);
+                false
+            }
+            None => true,
+        })
+        .copied()
+        .collect();
+    let leftovers = if floats.is_empty() {
         "无".to_string()
     } else {
-        d.leftovers
+        floats
             .iter()
             .map(|t| t.label())
             .collect::<Vec<_>>()
             .join("、")
     };
+    let surplus = if d.surplus.is_empty() {
+        String::new()
+    } else {
+        let groups = d
+            .surplus
+            .iter()
+            .map(|g| {
+                let waits = shanten::group_waits(g);
+                let wait = if waits.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "，等{}",
+                        waits.iter().map(|t| t.label()).collect::<Vec<_>>().join("／")
+                    )
+                };
+                format!("{}（{}{}）", group_text(g), shanten::taatsu_label(g), wait)
+            })
+            .collect::<Vec<_>>()
+            .join("、");
+        let blocks = d.open_melds as usize + d.melds.len() + d.taatsu.len();
+        let why = format!(
+            "面子 + 搭子已算满 {} 块，和牌只要 4 组 + 1 将，第 {} 块起不再计入公式",
+            blocks,
+            blocks + 1
+        );
+        format!("；富余块：{}——{}", groups, why)
+    };
     format!(
-        "面子：{}；搭子：{}；将牌：{}；未用牌：{}",
-        melds, taatsu, pair, leftovers
+        "面子：{}；搭子：{}；将牌：{}{}；未用牌：{}",
+        melds, taatsu, pair, surplus, leftovers
     )
 }
 
@@ -2832,6 +2875,34 @@ mod tests {
             assert_eq!(used, 13, "拆解牌张应覆盖 13 张");
             let wrong = (q1.answer_bucket + 1) % 5;
             assert!(!grade_shanten(&q1, wrong).correct);
+        }
+    }
+
+    #[test]
+    fn decomposition_names_surplus_block_and_its_reason() {
+        // 一二万 六七万 + 一四八九筒 + 幺鸡二三四五条：
+        // 边张搭子被块数上限挤出去时，说明必须点出「富余块」和原因，不能只说它是浮牌
+        let indices = [0u8, 1, 5, 6, 9, 12, 16, 17, 18, 19, 20, 21, 22];
+        let tiles: Vec<Tile> = indices.iter().map(|&i| Tile(i)).collect();
+        let d = shanten::standard_decomposition(&TileCounts::of(&tiles), 0);
+        let text = describe_decomposition(&d);
+        assert!(d.surplus.len() == 1, "{:?}", d.surplus);
+        assert!(text.contains("富余块"), "{text}");
+        assert!(text.contains("边张"), "{text}");
+        assert!(text.contains("已算满 4 块"), "{text}");
+        assert!(text.contains("第 5 块起不再计入公式"), "{text}");
+        // 富余块占用的牌不能再出现在「未用牌」里，否则同一张牌两处出现
+        let surplus_tiles: Vec<Tile> = d.surplus.iter().flatten().copied().collect();
+        for part in text.split('；') {
+            if part.starts_with("未用牌：") {
+                for t in &surplus_tiles {
+                    assert!(
+                        !part.contains(&t.label()),
+                        "{} 已列为富余块，不该再算浮牌：{text}",
+                        t.label()
+                    );
+                }
+            }
         }
     }
 
