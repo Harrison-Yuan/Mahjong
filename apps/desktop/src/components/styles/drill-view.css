@@ -293,4 +293,57 @@
     padding: 12px;
     border-radius: 14px;
   }
+  .level-link {
+    margin-left: 0;
+  }
+}
+
+/* ── 段位联动的出题强度条：说清「这一档到底改了什么」 ───────────── */
+.level-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 11px 14px;
+  border-radius: 13px;
+  background: var(--card-soft);
+  border: 1px solid var(--card-border);
+}
+
+.level-bar-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+}
+
+.level-chip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f0d28c, #c99b47);
+  color: #2c1d04;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.level-link {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.level-focus,
+.level-skip {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.level-focus {
+  color: var(--ink);
+}
+
+.level-skip {
+  color: var(--ink-dim);
 }

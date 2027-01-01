@@ -18,7 +18,7 @@ const emit = defineEmits<{
       <dl class="keys-list">
         <div class="keys-group">
           <dt>全局</dt>
-          <dd><kbd>Alt</kbd><kbd>1</kbd>–<kbd>4</kbd> 切换教学 / 练习 / 对局 / 复盘</dd>
+          <dd><kbd>Alt</kbd><kbd>1</kbd>–<kbd>5</kbd> 切换教学 / 练习 / 对局 / 复盘 / 天梯</dd>
           <dd><kbd>?</kbd> 打开或收起本面板 · <kbd>Esc</kbd> 收起</dd>
         </div>
         <div class="keys-group">

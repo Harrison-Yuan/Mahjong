@@ -455,9 +455,13 @@ fn hand_shape_notes(state: &TableState) -> Vec<String> {
         .collect()
 }
 
-/// 防守提示：谁最危险、疑似做什么、推荐打牌的危险度与更保守的选择。
+/// 防守提示：现在什么阶段、谁最危险（含座位权重）、推荐打牌的危险度与更保守的选择。
 fn defense_hint(read: &TableRead, best_tile: Option<Tile>, candidates: &[Tile]) -> Option<String> {
-    let top = read.opponents.iter().max_by_key(|o| o.tenpai_score)?;
+    // 座位压力参与排序：同样 60 分，下家比上家更该先防
+    let top = read
+        .opponents
+        .iter()
+        .max_by_key(|o| (o.tenpai_score as f32 * o.pressure) as i64)?;
     let big_route = top
         .routes
         .iter()
@@ -465,7 +469,15 @@ fn defense_hint(read: &TableRead, best_tile: Option<Tile>, candidates: &[Tile]) 
     if top.tenpai_score < 55 && big_route.is_none() {
         return None;
     }
-    let mut parts = vec![format!("{}{}", top.name, top.tenpai_label)];
+    let seat_note = match top.name.as_str() {
+        "下家" => "下家紧接着摸你打出的下一张，给他的生张代价最高（防守权重 1.15）",
+        "上家" => "上家要等一整圈才摸牌（权重 0.9），不必为他放弃自己的好形",
+        _ => "对家权重居中（1.0）",
+    };
+    let mut parts = vec![
+        format!("{}（{}）：{}{}", read.stage_label, crate::phase::Stage::of_progress(read.stage).wall_note(), top.name, top.tenpai_label),
+        seat_note.to_string(),
+    ];
     if let Some(r) = top.routes.first() {
         if r.route_id != "ping_hu" && r.confidence >= 55 {
             parts.push(format!("疑似{}（{}%）", r.label, r.confidence));

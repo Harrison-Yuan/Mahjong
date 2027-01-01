@@ -15,7 +15,7 @@ use crate::read;
 use crate::rules::{default_ruleset, RuleConfig};
 use crate::route;
 use crate::shanten::{self, StandardBreakdown};
-use crate::state::{apply_trusted, start_hand, Phase, Seat};
+use crate::state::{apply_trusted, start_hand, Phase, Seat, TableState};
 use crate::tenpai;
 use crate::tile::{Tile, TileCounts, KIND_COUNT, SUITED_KINDS};
 use crate::ukeire;
@@ -37,6 +37,8 @@ pub enum DrillKind {
     Fan,
     /// 对手推测：三家谁最接近听牌
     Read,
+    /// 防守与收手：按阶段与三家威胁选弃牌
+    Defense,
 }
 
 #[derive(Clone, Debug)]
@@ -55,6 +57,12 @@ pub struct DiscardCandidate {
     pub tile: Tile,
     pub shanten_after: i8,
     pub ukeire_total: u16,
+    /// 打后保留五块的搭子质量分（面子 6 / 两面 4 / 对子搭 3 / 嵌张 2 / 边张 1）
+    pub quality: u16,
+    /// 打后富余块里最好一块的分（0 = 没有富余块，即没有备用弹性）
+    pub reserve: u16,
+    /// 打后保留块之间的重叠等张种数（同一张牌被两副以上块等着）
+    pub overlap: u8,
     pub is_best: bool,
 }
 
@@ -62,8 +70,12 @@ pub struct DiscardCandidate {
 pub struct DiscardQuestion {
     /// 14 张手牌（已排序）
     pub tiles: Vec<Tile>,
-    /// 最优弃牌后的向听（0 = 直接听牌，1 = 一向听）
+    /// 最优弃牌后的向听（常规效率题为 0~1，多搭取舍题为 2~4）
     pub best_shanten: i8,
+    /// 打前能拆出的块数（≥6 即搭子过剩）
+    pub block_count: u8,
+    /// 题型："常规效率" 只看向听与进张；"多搭取舍" 进张打平，要比搭子质量与重叠进张
+    pub pattern: String,
     /// 全部可打牌候选（已按优到劣排序）
     pub candidates: Vec<DiscardCandidate>,
 }
@@ -237,6 +249,75 @@ pub enum Drill {
     Waits(WaitsQuestion),
     Fan(FanQuestion),
     Read(ReadQuestion),
+    Defense(DefenseQuestion),
+}
+
+/// 防守题的公开对手信息（题面只给可见信息）。
+#[derive(Clone, Debug)]
+pub struct DefenseOpponent {
+    pub seat: Seat,
+    /// 下家 / 对家 / 上家
+    pub name: String,
+    pub melds: Vec<(MeldKind, Tile)>,
+    pub discards: Vec<Tile>,
+    pub declared_ting: bool,
+    pub has_pass: bool,
+    pub hand_count: u8,
+    /// 听牌可能性 0..=100（公开信息启发式）
+    pub tenpai_score: u8,
+    pub tenpai_label: String,
+    /// 座位防守权重：下家 1.15 / 对家 1.0 / 上家 0.9
+    pub pressure: f32,
+}
+
+/// 防守题的单个弃牌候选。
+#[derive(Clone, Debug)]
+pub struct DefenseCandidate {
+    pub tile: Tile,
+    pub shanten_after: i8,
+    pub ukeire_total: u16,
+    /// 全桌危险度 0..=100
+    pub danger: u8,
+    /// 约束采样放铳率 0..=100
+    pub deal_in_pct: u8,
+    /// 分家放铳率：[下家, 对家, 上家]
+    pub per_seat: [u8; 3],
+    /// 是否为该家牌河里的现物
+    pub genbutsu: [bool; 3],
+    pub is_best: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct DefenseQuestion {
+    /// 本家 14 张暗手（已排序，无副露）
+    pub tiles: Vec<Tile>,
+    pub opponents: Vec<DefenseOpponent>,
+    pub wall_remaining: u8,
+    /// 开局 / 中盘 / 末盘
+    pub stage_label: String,
+    /// 该阶段的注意力重点
+    pub stage_focus: String,
+    /// 子题型："选最安全的一张" | "该不该收手" | "最容易点炮的一张"
+    pub pattern: String,
+    pub candidates: Vec<DefenseCandidate>,
+    pub answer_tile: Tile,
+    /// 答案牌的危险度依据（读牌理由）
+    pub answer_reasons: Vec<String>,
+    /// 作答后揭示的三家真实暗手与向听
+    pub reveals: Vec<(String, Vec<Tile>, i8)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct DefenseFeedback {
+    pub correct: bool,
+    pub message: String,
+    pub chosen: Option<DefenseCandidate>,
+    pub answer_tile: Tile,
+    pub answer_reasons: Vec<String>,
+    pub candidates: Vec<DefenseCandidate>,
+    pub reveals: Vec<(String, Vec<Tile>, i8)>,
+    pub pattern: String,
+    pub stage_label: String,
 }
 
 #[derive(Clone, Debug)]
@@ -264,19 +345,117 @@ pub struct DiscardFeedback {
     pub candidates: Vec<DiscardCandidate>,
     /// 当前 14 张里的复合形与保留建议（拆哪张会损失形状）
     pub shape_notes: Vec<String>,
+    /// 题型；"多搭取舍" 时给出打后的分块清单（面子 / 搭子 / 将 / 浮牌 / 多余块）
+    pub pattern: String,
+    pub block_plan: Vec<String>,
 }
 
-/// 按题型与 seed 生成一道题（同 seed 必然同一题）。
+/// 按题型与 seed 生成一道题（同 seed 必然同一题），默认强度 4 档（不筛题型）。
 pub fn generate(kind: DrillKind, seed: u64) -> Drill {
-    match kind {
-        DrillKind::Shanten => Drill::Shanten(generate_shanten(seed)),
-        DrillKind::Discard => Drill::Discard(generate_discard(seed)),
-        DrillKind::Route => Drill::Route(generate_route(seed)),
-        DrillKind::Ukeire => Drill::Ukeire(generate_ukeire(seed)),
-        DrillKind::Waits => Drill::Waits(generate_waits(seed)),
-        DrillKind::Fan => Drill::Fan(generate_fan(seed)),
-        DrillKind::Read => Drill::Read(generate_read(seed)),
+    generate_at(kind, seed, 4)
+}
+
+/// 出题强度 1..=7，与段位层级对齐（1～2 见习 / 青铜，3～4 白银 / 黄金，5～6 铂金 / 钻石，7 巅峰）。
+/// 强度只改变「允许出现哪种牌形 / 哪种子题型」，不改变判分口径，因此同 seed 同强度必然同一题。
+///
+/// 各档的实际含义（`easy` ≤2 / 中间 3–4 / `hard` ≥5 / `deep` =7）：
+/// - 1–2：最整齐的形（向听低、两面多、副露明显），子题型只留基础款
+/// - 3–4：现状（全部形状按 seed 轮换）
+/// - 5–6：优先出真正拉开水平的形状（多搭取舍、复合形、门清线索、收手判断）
+/// - 7：只出最硬的一种子题型，搜索不放宽
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Strength(pub u8);
+
+impl Strength {
+    pub fn clamp(self) -> u8 {
+        self.0.clamp(1, 7)
     }
+    /// 低强度：只要最基础的牌形
+    pub fn easy(self) -> bool {
+        self.clamp() <= 2
+    }
+    /// 高强度：优先出进阶形状
+    pub fn hard(self) -> bool {
+        self.clamp() >= 5
+    }
+    /// 最高强度：只出最硬的那一种子题型，搜索失败也不掺低档形状
+    pub fn deep(self) -> bool {
+        self.clamp() >= 7
+    }
+}
+
+/// 按强度出题。
+pub fn generate_at(kind: DrillKind, seed: u64, level: u8) -> Drill {
+    let s = Strength(level);
+    match kind {
+        DrillKind::Shanten => Drill::Shanten(generate_shanten_at(seed, s)),
+        DrillKind::Discard => Drill::Discard(generate_discard_at(seed, s)),
+        DrillKind::Route => Drill::Route(generate_route_at(seed, s)),
+        DrillKind::Ukeire => Drill::Ukeire(generate_ukeire_at(seed, s)),
+        DrillKind::Waits => Drill::Waits(generate_waits_at(seed, s)),
+        DrillKind::Fan => Drill::Fan(generate_fan_at(seed, s)),
+        DrillKind::Read => Drill::Read(generate_read_at(seed, s)),
+        DrillKind::Defense => Drill::Defense(generate_defense_at(seed, s)),
+    }
+}
+
+/// 一档出题强度的「题目侧重」说明。文案与 `generate_*_at` 的筛选条件同源，
+/// 改了筛选条件必须同时改这里，否则页面会承诺一套引擎没做的事。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StrengthProfile {
+    pub level: u8,
+    /// 这一档叫什么（页面标题用）
+    pub label: &'static str,
+    /// 这一档多出什么题
+    pub focus: &'static str,
+    /// 这一档先不碰什么
+    pub skip: &'static str,
+}
+
+/// 强度档位的口径说明（1 最易，7 最难）。逐条对应 `generate_*_at` 里的实际筛选条件。
+/// 段位基线见 `examples/calibration.rs`：同级专家四家和牌率 23.7～24.6%、放铳 1.15%／手、
+/// 荒庄 3.26%、场均净分 ≈ 0（12000 局），1 个水准档 ≈ 2.6 分／局（t=33.02）——
+/// 所以档位只按「能处理多复杂的牌形」划分，不代表实战胜率（胜率门槛另有对局判据，见前端 `useRank`）。
+pub fn profile_of(level: u8) -> StrengthProfile {
+    let level = Strength(level).clamp();
+    let (label, focus, skip) = match level {
+        1 => (
+            "第 1 档 · 打地基",
+            "只出整齐的牌形：向听题要求标准型明显更优且 ≤3 向听，切牌只出常规效率，进张只出两面好形，听口只练两面／双碰／嵌张／边张／单钓，算番只出平胡／大对子／七对／清一色，读牌只出副露领先，防守只练认现物",
+            "多搭取舍、七对并列形、复合形进张、多面听、冷门番型、必须读牌河的局、收手判断",
+        ),
+        2 => (
+            "第 2 档 · 看得懂结构",
+            "与第 1 档同一筛选（1～2 档不分级）：把圈面子／半成品／将、数副露这些动作练成默认反应",
+            "同第 1 档",
+        ),
+        3 => (
+            "第 3 档 · 全形状轮换",
+            "取消形状筛选：八类题型的各种牌形与子题型按 seed 轮换，练的是「每种形都见过」",
+            "无（这一档起不再排除任何形状）",
+        ),
+        4 => (
+            "第 4 档 · 常规（默认）",
+            "与第 3 档同一口径（实测同 seed 分布一致），也是不传段位时的默认档",
+            "无",
+        ),
+        5 => (
+            "第 5 档 · 进阶形状",
+            "优先出拉开水平的形状：切牌题先搜多搭取舍，进张题优先出复合形取舍与嵌边张，听口偏边张／单钓／七对单钓／三面／四面，算番偏四个冷门番型，读牌只出必须靠牌河推的局，防守不再出「选最安全的一张」",
+            "仍会出现基础题（搜索放宽后的兜底），但优先级下调；路线题在这一档不筛选",
+        ),
+        6 => (
+            "第 6 档 · 局面更紧",
+            "同第 5 档，另外防守题的放宽轮把「最危险一家听牌分」下限从 20 提到 35——局面必须真的有人逼近听牌才出题",
+            "同第 5 档",
+        ),
+        _ => (
+            "第 7 档 · 全是硬判断",
+            "只出最硬的一种：切牌必须六搭以上取舍，进张必须复合形取舍，听口只在七对单钓／三面／四面里出，算番只出龙七对／单钓／清七对／清龙背，读牌要求答案与次优只差 1 向听，路线题优先只出「该瞄准却不该锁死」的取舍，防守只练「该不该收手」",
+            "无（第 7 档各题型不跨档放宽；路线题例外——搜不到 1.2 万张牌就退回常规口径，宁可题型普通也不要空题面）",
+        ),
+    };
+    StrengthProfile { level, label, focus, skip }
 }
 
 /// 评估 13 张手牌的四条路线（不展示给答题前的用户）。
@@ -344,32 +523,55 @@ fn make_qingyise(rng: &mut ChaCha8Rng) -> Vec<Tile> {
 
 /// 出做牌路线题：按 seed 轮换目标路线，保证每种路线都能练到。
 pub fn generate_route(seed: u64) -> RouteQuestion {
+    generate_route_at(seed, Strength(4))
+}
+
+/// 低强度只练最容易看出的两条路线（平胡 / 七对），且要求手牌已经不远（≤1 向听）；
+/// 第 7 档只出「该瞄准却不该锁死」的取舍局（target ≠ action）。
+pub fn generate_route_at(seed: u64, s: Strength) -> RouteQuestion {
+    const ROUTE_POOL_EASY: [RouteKind; 2] = [RouteKind::PingHu, RouteKind::QiDui];
     let rules = default_ruleset();
-    let want = RouteKind::ALL[(seed % 4) as usize];
-    for offset in 0..40000u64 {
-        let variant = seed.wrapping_add(offset.wrapping_mul(7919));
-        let mut rng = ChaCha8Rng::seed_from_u64(variant);
-        let tiles = match want {
-            RouteKind::PingHu => sorted_first_tiles(variant, 13),
-            RouteKind::QiDui => make_qidui(&mut rng),
-            RouteKind::DaDuiZi => make_daduizi(&mut rng),
-            RouteKind::QingYiSe => make_qingyise(&mut rng),
-        };
-        let (best, options, advice) = evaluate_route(&tiles, &rules);
-        if advice.ambiguous || advice.target != want {
-            continue;
+    let pool: &[RouteKind] = if s.easy() { &ROUTE_POOL_EASY } else { &RouteKind::ALL };
+    let want = pool[(seed % pool.len() as u64) as usize];
+    // 第 7 档先用小额预算专搜「目标≠改做」的取舍局；搜不到就退回常规口径，
+    // 不要为了难度落到下面的随机手牌兜底（那种题面连目标路线都不保证命中）。
+    let attempts: [(bool, u64); 2] = if s.deep() {
+        [(true, 12_000), (false, 40_000)]
+    } else {
+        [(false, 40_000), (false, 0)]
+    };
+    for (strict, budget) in attempts {
+        for offset in 0..budget {
+            let variant = seed.wrapping_add(offset.wrapping_mul(7919));
+            let mut rng = ChaCha8Rng::seed_from_u64(variant);
+            let tiles = match want {
+                RouteKind::PingHu => sorted_first_tiles(variant, 13),
+                RouteKind::QiDui => make_qidui(&mut rng),
+                RouteKind::DaDuiZi => make_daduizi(&mut rng),
+                RouteKind::QingYiSe => make_qingyise(&mut rng),
+            };
+            let (best, options, advice) = evaluate_route(&tiles, &rules);
+            if advice.ambiguous || advice.target != want {
+                continue;
+            }
+            // 平胡题避免初始已是 0 向听（太简单）
+            if want == RouteKind::PingHu && best <= 0 {
+                continue;
+            }
+            if s.easy() && best > 1 {
+                continue; // 新手题：牌已经走了一大半才算得清
+            }
+            if strict && advice.action == advice.target {
+                continue; // 只留「目标不等于改做」的取舍局
+            }
+            return RouteQuestion {
+                tiles,
+                best_shanten: best,
+                target: advice.target,
+                action: advice.action,
+                options,
+            };
         }
-        // 平胡题避免初始已是 0 向听（太简单）
-        if want == RouteKind::PingHu && best <= 0 {
-            continue;
-        }
-        return RouteQuestion {
-            tiles,
-            best_shanten: best,
-            target: advice.target,
-            action: advice.action,
-            options,
-        };
     }
     // 兜底：随机手牌
     let tiles = sorted_first_tiles(seed, 13);
@@ -480,6 +682,11 @@ fn sorted_first_tiles(seed: u64, n: usize) -> Vec<Tile> {
 
 /// 出向听判断题：优先选择标准型路线更优的手牌（七对更优的留给进阶）。
 pub fn generate_shanten(seed: u64) -> ShantenQuestion {
+    generate_shanten_at(seed, Strength(4))
+}
+
+/// 强度版：低强度只出标准型明显更优、且牌型较整齐的题；高强度允许七对竞争的歧义形。
+pub fn generate_shanten_at(seed: u64, s: Strength) -> ShantenQuestion {
     let mut fallback: Option<ShantenQuestion> = None;
     for offset in 0..5000u64 {
         let tiles = sorted_first_tiles(seed.wrapping_add(offset), 13);
@@ -495,34 +702,88 @@ pub fn generate_shanten(seed: u64) -> ShantenQuestion {
         if fallback.is_none() && standard.shanten >= 0 {
             fallback = Some(question.clone());
         }
-        // 只出标准型不劣于七对的手牌，避免新手解释歧义
-        if standard.shanten >= 0 && standard.shanten <= seven {
+        if standard.shanten < 0 {
+            continue;
+        }
+        // 低强度：牌型要整齐（≤3 向听）且标准型明显更优，避免新手遇到歧义拆法
+        if s.easy() {
+            if standard.shanten <= seven && standard.shanten <= 3 {
+                return question;
+            }
+            continue;
+        }
+        // 高强度：优先出「两条路线同样快」的题（标准型与七对并列，考取低与拆法选择）。
+        // 并列时答案仍唯一，不会像七对更优那样和判分口径冲突。
+        if s.hard() {
+            if standard.shanten == seven {
+                return question;
+            }
+            continue;
+        }
+        // 常规：只出标准型不劣于七对的手牌，避免新手解释歧义
+        if standard.shanten <= seven {
             return question;
         }
     }
-    fallback.unwrap_or_else(|| {
-        let tiles = sorted_first_tiles(seed, 13);
-        let counts = TileCounts::of(&tiles);
-        let standard = shanten::standard_breakdown(&counts, 0);
-        ShantenQuestion {
-            tiles,
-            answer_bucket: standard.shanten.clamp(0, 4) as u8,
-            answer_exact: standard.shanten,
-            breakdown: standard,
-        }
-    })
+    fallback.unwrap_or_else(|| generate_shanten_at(seed, Strength(4)))
 }
 
-/// 出快速下叫题：只出最优弃牌后为 0 向听（直接听牌）或 1 向听的手牌。
+/// 出切牌题：常规效率题只出最优弃牌后 0~1 向听的手牌；
+/// 「多搭取舍」题（约一半）要求块价值 ≥6、最优向听落在 2~4，且至少两个候选进张打平，
+/// 这时胜负要看次级判据——留下的搭子质量与重叠等张。
 pub fn generate_discard(seed: u64) -> DiscardQuestion {
+    generate_discard_at(seed, Strength(4))
+}
+
+/// 强度版：低强度只出常规效率题；高强度优先出多搭取舍题；第 7 档只出多搭取舍题。
+pub fn generate_discard_at(seed: u64, s: Strength) -> DiscardQuestion {
+    if s.deep() {
+        if let Some(q) = scan_discard(seed, true) {
+            return q;
+        }
+        return fallback_discard(seed);
+    }
+    let order: [bool; 2] = if s.easy() {
+        [false, true]
+    } else if s.hard() {
+        [true, false]
+    } else if seed % 2 == 0 {
+        [true, false]
+    } else {
+        [false, true]
+    };
+    for multi in order {
+        if let Some(q) = scan_discard(seed, multi) {
+            return q;
+        }
+    }
+    fallback_discard(seed)
+}
+
+/// 单个弃牌的分块指标（质量分越高越好，重叠等张越低越好）。
+#[derive(Clone, Copy, Debug)]
+struct DiscardStats {
+    tile: Tile,
+    shanten: i8,
+    ukeire: u16,
+    quality: u16,
+    reserve: u16,
+    overlap: u8,
+}
+
+fn scan_discard(seed: u64, multi: bool) -> Option<DiscardQuestion> {
     for offset in 0..20000u64 {
-        let tiles = sorted_first_tiles(seed.wrapping_add(offset), 14);
+        let tiles = sorted_first_tiles(mixed_seed(seed, offset), 14);
         let counts = TileCounts::of(&tiles);
         if !decompose_all(&HandView::from_concealed(counts)).is_empty() {
             continue; // 已和牌，不做弃牌题
         }
+        let before = shanten::plan_blocks(&counts, 0);
+        if multi && before.surplus < 1 {
+            continue; // 拆不出第 6 块，不算多搭题
+        }
         let visible = counts;
-        let mut raw: Vec<(Tile, i8, u16)> = Vec::new();
+        let mut raw: Vec<DiscardStats> = Vec::new();
         for kind in 0..KIND_COUNT as u8 {
             let tile = Tile(kind);
             if counts.count(tile) == 0 {
@@ -536,43 +797,70 @@ pub fn generate_discard(seed: u64) -> DiscardQuestion {
             }
             let s = shanten::shanten(&after, 0);
             let uk = ukeire::ukeire(&after_hand, &visible).total;
-            raw.push((tile, s, uk));
+            let plan = shanten::plan_blocks(&after, 0);
+            raw.push(DiscardStats {
+                tile,
+                shanten: s,
+                ukeire: uk,
+                quality: plan.quality,
+                reserve: plan.reserve,
+                overlap: plan.overlap,
+            });
         }
         if raw.is_empty() {
             continue;
         }
-        let best_shanten = raw.iter().map(|x| x.1).min().unwrap();
-        if !(0..=1).contains(&best_shanten) {
+        let best_shanten = raw.iter().map(|x| x.shanten).min().unwrap();
+        let shanten_ok = if multi {
+            (2..=4).contains(&best_shanten)
+        } else {
+            (0..=1).contains(&best_shanten)
+        };
+        if !shanten_ok {
             continue;
         }
         let best_ukeire = raw
             .iter()
-            .filter(|x| x.1 == best_shanten)
-            .map(|x| x.2)
+            .filter(|x| x.shanten == best_shanten)
+            .map(|x| x.ukeire)
             .max()
             .unwrap();
-        let best_tiles: Vec<Tile> = raw
+        // 同向听同进张的候选：多搭题靠搭子质量、富余块与重叠等张在这里分胜负
+        let tied: Vec<DiscardStats> = raw
             .iter()
-            .filter(|x| x.1 == best_shanten && x.2 == best_ukeire)
-            .map(|x| x.0)
+            .filter(|x| x.shanten == best_shanten && x.ukeire == best_ukeire)
+            .copied()
+            .collect();
+        if multi && tied.len() < 2 {
+            continue; // 进张没打平，考不到次级判据
+        }
+        let rank = |x: &DiscardStats| (x.quality, x.reserve, std::cmp::Reverse(x.overlap));
+        let best_rank = tied.iter().map(rank).max().unwrap();
+        if multi && tied.iter().map(rank).min().unwrap() == best_rank {
+            continue; // 次级判据也全一样，没有可教的取舍点
+        }
+        let best_tiles: Vec<Tile> = tied
+            .iter()
+            .filter(|x| rank(x) == best_rank)
+            .map(|x| x.tile)
             .collect();
         // 最佳弃牌保持清晰（1~2 张），且必须有可辨别的次优选项
         if best_tiles.is_empty() || best_tiles.len() > 2 {
             continue;
         }
-        if !raw
-            .iter()
-            .any(|x| !(x.1 == best_shanten && x.2 == best_ukeire))
-        {
+        if !raw.iter().any(|x| !best_tiles.contains(&x.tile)) {
             continue;
         }
         let mut candidates: Vec<DiscardCandidate> = raw
             .into_iter()
-            .map(|(tile, shanten_after, ukeire_total)| DiscardCandidate {
-                tile,
-                shanten_after,
-                ukeire_total,
-                is_best: shanten_after == best_shanten && ukeire_total == best_ukeire,
+            .map(|x| DiscardCandidate {
+                tile: x.tile,
+                shanten_after: x.shanten,
+                ukeire_total: x.ukeire,
+                quality: x.quality,
+                reserve: x.reserve,
+                overlap: x.overlap,
+                is_best: best_tiles.contains(&x.tile),
             })
             .collect();
         candidates.sort_by(|a, b| {
@@ -580,18 +868,28 @@ pub fn generate_discard(seed: u64) -> DiscardQuestion {
                 .cmp(&a.is_best)
                 .then(a.shanten_after.cmp(&b.shanten_after))
                 .then(b.ukeire_total.cmp(&a.ukeire_total))
+                .then(b.quality.cmp(&a.quality))
+                .then(b.reserve.cmp(&a.reserve))
+                .then(a.overlap.cmp(&b.overlap))
                 .then(a.tile.cmp(&b.tile))
         });
-        return DiscardQuestion {
+        return Some(DiscardQuestion {
             tiles,
             best_shanten,
+            block_count: before.count,
+            pattern: if multi { "多搭取舍".into() } else { "常规效率".into() },
             candidates,
-        };
+        });
     }
+    None
+}
+
+fn fallback_discard(seed: u64) -> DiscardQuestion {
     // 极端兜底：不筛选直接出题
     let tiles = sorted_first_tiles(seed, 14);
     let counts = TileCounts::of(&tiles);
     let visible = counts;
+    let before = shanten::plan_blocks(&counts, 0);
     let mut candidates: Vec<DiscardCandidate> = Vec::new();
     for kind in 0..KIND_COUNT as u8 {
         let tile = Tile(kind);
@@ -603,10 +901,14 @@ pub fn generate_discard(seed: u64) -> DiscardQuestion {
         let after_hand = HandView::from_concealed(after);
         let s = shanten::shanten(&after, 0);
         let uk = ukeire::ukeire(&after_hand, &visible).total;
+        let plan = shanten::plan_blocks(&after, 0);
         candidates.push(DiscardCandidate {
             tile,
             shanten_after: s,
             ukeire_total: uk,
+            quality: plan.quality,
+            reserve: plan.reserve,
+            overlap: plan.overlap,
             is_best: false,
         });
     }
@@ -623,6 +925,8 @@ pub fn generate_discard(seed: u64) -> DiscardQuestion {
     DiscardQuestion {
         tiles,
         best_shanten,
+        block_count: before.count,
+        pattern: "常规效率".into(),
         candidates,
     }
 }
@@ -745,9 +1049,25 @@ pub fn grade_discard(q: &DiscardQuestion, chosen_tile: Tile) -> Option<DiscardFe
         .map(|t| t.label())
         .collect::<Vec<_>>()
         .join("、");
+    let multi = q.pattern == "多搭取舍";
+    let best_one = q.candidates.iter().find(|c| c.is_best).cloned();
+    // 进张打平（同向听同枚数）时，多搭题的分差来自搭子质量与重叠等张
+    let tie = best_one
+        .as_ref()
+        .is_some_and(|b| b.shanten_after == chosen.shanten_after && b.ukeire_total == chosen.ukeire_total);
 
     let (quality, correct, message) = if chosen.is_best {
-        let msg = if q.best_shanten == 0 {
+        let msg = if multi {
+            format!(
+                "拆对了！打 {} 后仍是 {} 向听、有效牌 {} 张最多，保留五块的质量分 {}、还留着 {} 分的富余块、重叠等张只有 {} 种：该拆的正是那块最差的愚形。",
+                chosen.tile.label(),
+                chosen.shanten_after,
+                chosen.ukeire_total,
+                chosen.quality,
+                chosen.reserve,
+                chosen.overlap
+            )
+        } else if q.best_shanten == 0 {
             format!(
                 "最佳选择！打 {} 后直接听牌，有效牌还剩 {} 张。",
                 chosen.tile.label(),
@@ -771,6 +1091,27 @@ pub fn grade_discard(q: &DiscardQuestion, chosen_tile: Tile) -> Option<DiscardFe
             best_ukeire
         );
         ("regress", false, msg)
+    } else if multi && tie {
+        let b = best_one.expect("多搭题必有最佳候选");
+        let extra = q.block_count.saturating_sub(5);
+        let msg = format!(
+            "打 {} 与打 {} 同为 {} 向听、有效牌都是 {} 张，但这手牌能拆 {} 块、比五搭子多 {} 块：打 {} 保留五块质量分 {}（富余块 {} 分、重叠等张 {} 种），打 {} 只有 {} 分（富余块 {} 分、重叠 {} 种）。搭子过剩先拆最差的愚形，别拆掉还能两头等的富余块。",
+            chosen.tile.label(),
+            b.tile.label(),
+            chosen.shanten_after,
+            chosen.ukeire_total,
+            q.block_count,
+            extra,
+            b.tile.label(),
+            b.quality,
+            b.reserve,
+            b.overlap,
+            chosen.tile.label(),
+            chosen.quality,
+            chosen.reserve,
+            chosen.overlap,
+        );
+        ("same_shanten", false, msg)
     } else {
         let msg = format!(
             "打 {} 后同样保持 {} 向听，但有效牌只有 {} 张（最优 {} 张）。更推荐打 {}。",
@@ -783,6 +1124,12 @@ pub fn grade_discard(q: &DiscardQuestion, chosen_tile: Tile) -> Option<DiscardFe
         ("same_shanten", false, msg)
     };
 
+    // 多搭题给出题面 14 张的分块清单：哪五块计入向听、哪块是多余的富余块
+    let mut block_plan = Vec::new();
+    if multi {
+        block_plan = shanten::plan_blocks(&TileCounts::of(&q.tiles), 0).describe();
+    }
+
     Some(DiscardFeedback {
         quality,
         correct,
@@ -792,6 +1139,8 @@ pub fn grade_discard(q: &DiscardQuestion, chosen_tile: Tile) -> Option<DiscardFe
         best_shanten: q.best_shanten,
         candidates: q.candidates.clone(),
         shape_notes: compound_shape_notes(&q.tiles),
+        pattern: q.pattern.clone(),
+        block_plan,
     })
 }
 
@@ -969,16 +1318,38 @@ const UKEIRE_FALLBACK_TILES: [u8; 14] = [
 
 /// 出数进张题：指定最优弃牌，问打完后还剩多少张有效牌。
 pub fn generate_ukeire(seed: u64) -> UkeireQuestion {
-    for offset in 0..20000u64 {
-        let tiles = sorted_first_tiles(mixed_seed(seed, offset), 14);
-        if let Some(q) = build_ukeire(&tiles, true) {
-            return q;
+    generate_ukeire_at(seed, Strength(4))
+}
+
+/// 强度版：低强度只出两面好形与普通一向听；高强度优先出复合形取舍与愚形；
+/// 第 7 档只接受「复合形取舍」，搜不到才落固定兜底题。
+pub fn generate_ukeire_at(seed: u64, s: Strength) -> UkeireQuestion {
+    let accepts = |q: &UkeireQuestion| -> bool {
+        if s.easy() {
+            q.pattern == "好形一向听（两面进张）" || q.pattern == "普通一向听"
+        } else if s.deep() {
+            q.pattern == "复合形取舍"
+        } else if s.hard() {
+            q.pattern == "复合形取舍" || q.pattern == "愚形一向听（嵌张/边张）"
+        } else {
+            true
         }
-    }
-    for offset in 0..20000u64 {
-        let tiles = sorted_first_tiles(mixed_seed(seed, offset + 100_000), 14);
-        if let Some(q) = build_ukeire(&tiles, false) {
-            return q;
+    };
+    // 两轮放宽：先按强度筛，筛不到再退回不限强度，保证一定出得了题（第 7 档不放宽）
+    let rounds: [(bool, bool); 4] = [(true, true), (true, false), (false, true), (false, false)];
+    for (require_contrast, strict) in rounds {
+        if s.deep() && !strict {
+            continue;
+        }
+        for offset in 0..20000u64 {
+            let salt = if strict { 0 } else { 100_000 };
+            let tiles = sorted_first_tiles(mixed_seed(seed, offset + salt), 14);
+            if let Some(q) = build_ukeire(&tiles, require_contrast) {
+                if strict && !accepts(&q) {
+                    continue;
+                }
+                return q;
+            }
         }
     }
     let fallback: Vec<Tile> = UKEIRE_FALLBACK_TILES.iter().map(|&i| Tile(i)).collect();
@@ -1331,8 +1702,23 @@ fn shaped_multi_wait(rng: &mut ChaCha8Rng, kind: &str) -> Option<Vec<Tile>> {
 /// 按 seed 轮换 8 种典型听口形状（两面/双碰/嵌张/边张/单钓/七对单钓/三面/四面），
 /// 用模板构造常见牌形，避免“为出题而出题”的畸形手牌。
 pub fn generate_waits(seed: u64) -> WaitsQuestion {
+    generate_waits_at(seed, Strength(4))
+}
+
+/// 强度版：低强度只出基础五型（两面 / 双碰 / 嵌张 / 边张 / 单钓），
+/// 高强度优先出多面听与七对单钓这类容易漏听的形状，第 7 档只出后三种。
+pub fn generate_waits_at(seed: u64, s: Strength) -> WaitsQuestion {
     let rules = default_ruleset();
-    let want = WAIT_PATTERNS[(seed % WAIT_PATTERNS.len() as u64) as usize];
+    let pool: &[&str] = if s.easy() {
+        &WAIT_PATTERNS[0..5]
+    } else if s.deep() {
+        &WAIT_PATTERNS[5..]
+    } else if s.hard() {
+        &WAIT_PATTERNS[3..]
+    } else {
+        &WAIT_PATTERNS[..]
+    };
+    let want = pool[(seed % pool.len() as u64) as usize];
     for attempt in 0..200u64 {
         let mut rng = ChaCha8Rng::seed_from_u64(
             seed.wrapping_mul(7919).wrapping_add(attempt).wrapping_add(1),
@@ -1540,9 +1926,29 @@ const FAN_TARGETS: [&str; 8] = [
 /// 按 seed 轮换目标主番（平胡/大对子/七对/龙七对/清一色/单钓/清七对/清龙背）
 /// 与两种口径，保证覆盖不重不漏。
 pub fn generate_fan(seed: u64) -> FanQuestion {
+    generate_fan_at(seed, Strength(4))
+}
+
+/// 强度版：低强度只出四个常见主番（平胡 / 大对子 / 七对 / 清一色），
+/// 高强度优先出龙七对、单钓、清七对、清龙七对这类容易算错合成规则的形，
+/// 第 7 档只出这四个冷门番型。
+pub fn generate_fan_at(seed: u64, s: Strength) -> FanQuestion {
     let rules = default_ruleset();
-    let n = FAN_TARGETS.len() as u64;
-    let want = FAN_TARGETS[(seed % n) as usize];
+    const EASY: [usize; 4] = [0, 1, 2, 4];
+    const HARD: [usize; 4] = [3, 5, 6, 7];
+    let idx: Vec<usize> = if s.easy() {
+        EASY.to_vec()
+    } else if s.deep() {
+        HARD.to_vec()
+    } else if s.hard() {
+        let mut v = HARD.to_vec();
+        v.extend((0..FAN_TARGETS.len()).filter(|i| !HARD.contains(i)));
+        v
+    } else {
+        (0..FAN_TARGETS.len()).collect()
+    };
+    let n = idx.len() as u64;
+    let want = FAN_TARGETS[idx[(seed % n) as usize]];
     let self_draw = (seed / n) % 2 == 1;
     let has_pass = (seed / (2 * n)) % 2 == 1;
     let pattern = rules
@@ -1665,15 +2071,8 @@ fn effective_shanten(counts: &TileCounts, melds: u8) -> i8 {
 }
 
 /// 对单个牌局尝试构造对手推测题：推进到本家出牌且牌河足够，校验答案唯一后返回。
-fn try_read(
-    seed: u64,
-    rules: &RuleConfig,
-    bot: &ExpertBot,
-    min_discards: u32,
-    max_best: i8,
-    require_heuristic: bool,
-    allow_ties: bool,
-) -> Option<ReadQuestion> {
+fn try_read(seed: u64, rules: &RuleConfig, bot: &ExpertBot, f: ReadFilter) -> Option<ReadQuestion> {
+    let ReadFilter { min_discards, max_best, require_heuristic, allow_ties, tight, .. } = f;
     let mut st = start_hand(rules.id.as_str(), seed, None, 0);
     let mut steps = 0;
     let mut at_our_turn = false;
@@ -1730,6 +2129,27 @@ fn try_read(
     }
     {
         let answer_index = rows.iter().position(|r| r.1 == best).unwrap();
+        // 先按公开信息定类并做强度筛选，避免为不合格的局付蒙特卡洛采样的代价
+        let melds: Vec<usize> = rows.iter().map(|&(s, _)| st.player(s).melds.len()).collect();
+        let discards: Vec<Vec<Tile>> = rows
+            .iter()
+            .map(|&(s, _)| st.player(s).discards.iter().map(|d| d.tile).collect())
+            .collect();
+        let other_max = melds
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != answer_index)
+            .map(|(_, &m)| m)
+            .max()
+            .unwrap_or(0);
+        let cue = cue_label(melds[answer_index], other_max, &discards[answer_index]);
+        if !f.cue.allows(cue) {
+            return None;
+        }
+        // 收紧档：答案与次优必须只差 1 向听（差距越大越靠一眼看，不算读牌）
+        if tight && second - best != 1 {
+            return None;
+        }
         let table_read = read::read_table(&st, Seat(0));
         // 质量：公开信息启发式（读牌模型）给出的听牌可能性最高者必须与真实答案一致，
         // 保证题目是“有据可推”的典型局面，而不是靠猜。
@@ -1775,8 +2195,7 @@ fn try_read(
                 }
             })
             .collect();
-        // 题型标签：按可读线索分类（副露领先 / 牌河缺色 / 牌河线索）
-        let cue = read_pattern(&opponents, answer_index);
+        // 题型标签：按可读线索分类（副露领先 / 牌河缺色 / 牌河线索），与筛选用的同一套判定
         let pattern = if best == 0 {
             format!("{} · 已听牌", cue)
         } else {
@@ -1795,20 +2214,14 @@ fn try_read(
 }
 
 /// 按公开信息线索给读牌题分类标注。
-fn read_pattern(opponents: &[ReadOpponentInfo], answer_index: usize) -> &'static str {
-    let ans = &opponents[answer_index];
-    let max_other_melds = opponents
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| *i != answer_index)
-        .map(|(_, o)| o.melds.len())
-        .max()
-        .unwrap_or(0);
-    if !ans.melds.is_empty() && ans.melds.len() > max_other_melds {
+/// `ans_melds` 是答案家的副露组数，`other_max` 是其余两家的最大副露组数，
+/// `ans_discards` 是答案家的牌河。
+fn cue_label(ans_melds: usize, other_max: usize, ans_discards: &[Tile]) -> &'static str {
+    if ans_melds > 0 && ans_melds > other_max {
         return "副露领先";
     }
     let mut suit_discards = [0u32; 3];
-    for t in &ans.discards {
+    for t in ans_discards {
         if t.is_suited() {
             suit_discards[t.suit_index() as usize] += 1;
         }
@@ -1820,32 +2233,88 @@ fn read_pattern(opponents: &[ReadOpponentInfo], answer_index: usize) -> &'static
     "牌河线索"
 }
 
+/// 读牌题允许出现哪一类线索（难度维度：副露最直观，牌河要数着看）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReadCue {
+    Any,
+    /// 只出「副露领先」：谁碰杠多谁最危险，一眼可判断
+    MeldLead,
+    /// 只出「牌河缺色 / 牌河线索」：没有副露优势可看，必须读牌河
+    RiverOnly,
+}
+
+impl ReadCue {
+    fn allows(self, cue: &str) -> bool {
+        match self {
+            ReadCue::Any => true,
+            ReadCue::MeldLead => cue == "副露领先",
+            ReadCue::RiverOnly => cue != "副露领先",
+        }
+    }
+}
+
+/// 单个牌局能否成为读牌题的筛选条件。
+#[derive(Clone, Copy, Debug)]
+struct ReadFilter {
+    /// 牌河总张数下限
+    min_discards: u32,
+    /// 答案家向听上限
+    max_best: i8,
+    /// 要求读牌启发式与真值一致（题目「有据可推」）
+    require_heuristic: bool,
+    /// 允许并列最小（最后的兜底轮）
+    allow_ties: bool,
+    cue: ReadCue,
+    /// 要求答案与次优只差 1 向听
+    tight: bool,
+}
+
 /// 出对手推测题：用专家 Bot 推进到中盘并轮到本家，隐藏三家手牌，
 /// 问「谁的手牌最接近听牌」。作答后揭示三家真实手牌与向听。
-/// 三轮搜索：先挑中盘（牌河 ≥16 张、最优 ≤2 向听、读牌启发式与真值一致），再逐轮放宽，
+/// 多轮搜索：先挑中盘（牌河 ≥16 张、最优 ≤2 向听、读牌启发式与真值一致），再逐轮放宽，
 /// 既保证题面不出错，也保证题目是“有据可推”的典型局面。
 pub fn generate_read(seed: u64) -> ReadQuestion {
+    generate_read_at(seed, Strength(4))
+}
+
+/// 强度版：低强度只出「副露领先」（一眼可判断），高强度必须读牌河，
+/// 第 7 档再要求答案与次优只差 1 向听。
+pub fn generate_read_at(seed: u64, s: Strength) -> ReadQuestion {
     let rules = default_ruleset();
     let bot = ExpertBot::default();
-    // (牌河下限, 最优向听上限, 要求读牌启发式与真值一致, 允许并列)
-    let passes: [(u32, i8, bool, bool); 4] = [
-        (16, 2, true, false),
-        (8, 3, true, false),
-        (2, 6, false, false),
-        (0, 8, false, true),
-    ];
-    for (round, &(min_discards, max_best, require_heuristic, allow_ties)) in
-        passes.iter().enumerate()
-    {
+    let loose = ReadFilter {
+        min_discards: 0,
+        max_best: 8,
+        require_heuristic: false,
+        allow_ties: true,
+        cue: ReadCue::Any,
+        tight: false,
+    };
+    let mut passes: Vec<ReadFilter> = Vec::new();
+    if s.easy() {
+        passes.push(ReadFilter { min_discards: 16, max_best: 3, require_heuristic: true, allow_ties: false, cue: ReadCue::MeldLead, tight: false });
+        passes.push(ReadFilter { min_discards: 8, max_best: 4, require_heuristic: true, allow_ties: false, cue: ReadCue::MeldLead, tight: false });
+        passes.push(ReadFilter { min_discards: 16, max_best: 2, require_heuristic: true, allow_ties: false, cue: ReadCue::Any, tight: false });
+    } else if s.hard() {
+        let tight = s.deep();
+        passes.push(ReadFilter { min_discards: 16, max_best: 2, require_heuristic: true, allow_ties: false, cue: ReadCue::RiverOnly, tight });
+        passes.push(ReadFilter { min_discards: 8, max_best: 3, require_heuristic: true, allow_ties: false, cue: ReadCue::RiverOnly, tight });
+        passes.push(ReadFilter { min_discards: 16, max_best: 2, require_heuristic: true, allow_ties: false, cue: ReadCue::Any, tight: false });
+    } else {
+        passes.push(ReadFilter { min_discards: 16, max_best: 2, require_heuristic: true, allow_ties: false, cue: ReadCue::Any, tight: false });
+        passes.push(ReadFilter { min_discards: 8, max_best: 3, require_heuristic: true, allow_ties: false, cue: ReadCue::Any, tight: false });
+    }
+    passes.push(ReadFilter { min_discards: 2, max_best: 6, require_heuristic: false, allow_ties: false, cue: ReadCue::Any, tight: false });
+    passes.push(loose);
+    for (round, &f) in passes.iter().enumerate() {
         for offset in 0..240u64 {
-            let s = mixed_seed(seed, offset + round as u64 * 50_000);
-            if let Some(q) = try_read(s, &rules, &bot, min_discards, max_best, require_heuristic, allow_ties)
-            {
+            let mixed = mixed_seed(seed, offset + round as u64 * 50_000);
+            if let Some(q) = try_read(mixed, &rules, &bot, f) {
                 return q;
             }
         }
     }
-    // 四轮共 960 局模拟仍失败（概率极低）：返回最小的降级题面而非 panic，
+    // 全部轮次共 1400+ 局模拟仍失败（概率极低）：返回最小的降级题面而非 panic，
     // 前端读到 opponents 为空会提示换一题。
     ReadQuestion {
         tiles: sorted_first_tiles(seed, 14),
@@ -1928,6 +2397,390 @@ pub fn grade_read(q: &ReadQuestion, chosen_index: usize) -> ReadFeedback {
         reveals: q.reveals.clone(),
         message,
     }
+}
+
+/// 防守题的三种子题型（按 seed 轮换，保证都练到）。
+const DEFENSE_PATTERNS: [&str; 3] = [
+    "选最安全的一张",
+    "该不该收手",
+    "最容易点炮的一张",
+];
+
+/// 出防守题：用专家 Bot 推进到中盘 / 末盘的真实局面，本家 14 张暗手无副露，
+/// 题面只给三家公开信息（牌河、副露、报听、有豆）＋ 阶段，问该打哪张。
+pub fn generate_defense(seed: u64) -> DefenseQuestion {
+    generate_defense_at(seed, Strength(4))
+}
+
+/// 强度版：低强度只练「选最安全的一张」，高强度练收手判断与危险牌识别，第 7 档只练「该不该收手」。
+pub fn generate_defense_at(seed: u64, s: Strength) -> DefenseQuestion {
+    let pool: &[&str] = if s.easy() {
+        &DEFENSE_PATTERNS[0..1]
+    } else if s.deep() {
+        &DEFENSE_PATTERNS[1..2]
+    } else if s.hard() {
+        &DEFENSE_PATTERNS[1..]
+    } else {
+        &DEFENSE_PATTERNS[..]
+    };
+    let want = pool[(seed % pool.len() as u64) as usize];
+    let level = s.clamp();
+    // 低档允许「换个子题型也行」，第 7 档不允许——否则页面承诺的难度是假的
+    let allow_alt = !s.deep();
+    // 两轮（先严后宽）；同一局面顺手试其他子题型，避免为rare题型反复重跑自对弈。
+    // 第 6 档起第二轮不再放宽到 20 分——局面必须真的有人逼近听牌才出题。
+    for round in 0..2u64 {
+        let min_threat = if round == 0 { 45 } else if level >= 6 { 35 } else { 20 };
+        let mut alt: Option<DefenseQuestion> = None;
+        for offset in 0..200u64 {
+            let mixed = mixed_seed(seed, offset + round * 5_000);
+            let Some(st) = advance_to_defense(mixed) else { continue };
+            if let Some(q) = try_defense_on(&st, want, min_threat) {
+                return q;
+            }
+            if allow_alt && alt.is_none() {
+                for other in DEFENSE_PATTERNS.iter().filter(|p| **p != want) {
+                    if let Some(q) = try_defense_on(&st, other, min_threat) {
+                        alt = Some(q);
+                        break;
+                    }
+                }
+            }
+        }
+        // 目标题型这一轮没搜到，就先发一道其他子题型，别让用户干等
+        if let Some(q) = alt {
+            return q;
+        }
+    }
+    // 兜底（概率极低）：给出空对手提示前端换一题
+    DefenseQuestion {
+        tiles: sorted_first_tiles(seed, 14),
+        opponents: Vec::new(),
+        wall_remaining: 0,
+        stage_label: "中盘".into(),
+        stage_focus: String::new(),
+        pattern: want.into(),
+        candidates: Vec::new(),
+        answer_tile: Tile(0),
+        answer_reasons: Vec::new(),
+        reveals: Vec::new(),
+    }
+}
+
+/// 推进一个牌局到「可出防守题」的局面：轮到本家、牌河 ≥8 张、已进入中盘或末盘，
+/// 且本家 14 张暗手无副露（题面不用额外展示本家副露）。
+fn advance_to_defense(seed: u64) -> Option<TableState> {
+    let rules = default_ruleset();
+    let bot = ExpertBot::default();
+    let mut st = start_hand(rules.id.as_str(), seed, None, 0);
+    let mut steps = 0;
+    let mut ready = false;
+    while st.phase != Phase::Settled && steps < 400 {
+        let clock = crate::phase::Clock::of(&st);
+        if matches!(st.phase, Phase::Discard)
+            && st.current == Seat(0)
+            && st.discards_total >= 8
+            && clock.stage != crate::phase::Stage::Early
+        {
+            ready = true;
+            break;
+        }
+        let Some(seat) = st.acting_seat() else { break };
+        let action = bot.choose(&st, &rules, seat);
+        if apply_trusted(&mut st, &rules, seat, action).is_err() {
+            break;
+        }
+        steps += 1;
+    }
+    if !ready {
+        return None;
+    }
+    let own = st.player(Seat(0));
+    if !own.melds.is_empty() || own.hand_view().structural_tiles() != 14 {
+        return None;
+    }
+    Some(st)
+}
+
+/// 在给定局面上构造某一种子题型的防守题。`min_threat` 是最危险一家的听牌分下限。
+fn try_defense_on(st: &TableState, pattern: &str, min_threat: i64) -> Option<DefenseQuestion> {
+    let own = st.player(Seat(0));
+    let clock = crate::phase::Clock::of(st);
+    // 粗筛用轻量读牌（不做蒙特卡洛采样）；命中后才付完整采样的代价
+    let read = read::read_table_with(st, Seat(0), 0);
+    let top_score = read
+        .opponents
+        .iter()
+        .map(|o| o.tenpai_score as i64)
+        .max()
+        .unwrap_or(0);
+    let any_ting = read.opponents.iter().any(|o| o.declared_ting);
+    if top_score < min_threat && !any_ting {
+        return None;
+    }
+    let max_melds = read
+        .opponents
+        .iter()
+        .map(|o| o.meld_count as i64)
+        .max()
+        .unwrap_or(0);
+    let visible = read::table_visible(st, Seat(0));
+    let mut candidates: Vec<DefenseCandidate> = Vec::new();
+    for kind in 0..KIND_COUNT as u8 {
+        let tile = Tile(kind);
+        if own.hand.count(tile) == 0 {
+            continue;
+        }
+        let mut after = own.hand;
+        after.remove(tile);
+        let after_hand = HandView::from_concealed(after);
+        if after_hand.structural_tiles() != 13 {
+            continue;
+        }
+        let d = read.danger_of(tile);
+        let mut per_seat = [0u8; 3];
+        let mut genbutsu = [false; 3];
+        for (i, o) in read.opponents.iter().enumerate().take(3) {
+            per_seat[i] = o.deal_in_pct.get(kind as usize).copied().unwrap_or(0);
+            genbutsu[i] = o.discards.contains(&tile);
+        }
+        candidates.push(DefenseCandidate {
+            tile,
+            shanten_after: shanten::shanten(&after, 0),
+            ukeire_total: ukeire::ukeire(&after_hand, &visible).total,
+            danger: d.score,
+            deal_in_pct: d.deal_in_pct,
+            per_seat,
+            genbutsu,
+            is_best: false,
+        });
+    }
+    if candidates.len() < 3 {
+        return None;
+    }
+    let min_shanten = candidates.iter().map(|c| c.shanten_after).min().unwrap();
+    let fastest: Vec<&DefenseCandidate> =
+        candidates.iter().filter(|c| c.shanten_after == min_shanten).collect();
+    let rank = |c: &DefenseCandidate| (std::cmp::Reverse(c.danger), c.tile);
+    let answer: Tile = match pattern {
+        // 效率不亏的前提下，挑危险度明显最低的一张
+        "选最安全的一张" => {
+            if fastest.len() < 2 {
+                return None;
+            }
+            let mut sorted: Vec<&DefenseCandidate> = fastest.clone();
+            sorted.sort_by_key(|c| rank(c));
+            let best = sorted[0];
+            let second = sorted[1];
+            // 必须真有危险可选，且答案明显更安全
+            if best.danger + 12 > second.danger || second.danger < 30 {
+                return None;
+            }
+            if sorted[1..].iter().any(|c| c.danger == best.danger) {
+                return None; // 并列太多，答案不含糊不了
+            }
+            Some(best.tile)
+        }
+        // 明显落后 + 对手逼近：退一步向听换现物才是对的
+        "该不该收手" => {
+            if !crate::phase::fold_allowed(
+                clock.stage,
+                min_shanten,
+                max_melds as u8,
+                any_ting,
+            ) {
+                return None;
+            }
+            let pool: Vec<&DefenseCandidate> = candidates
+                .iter()
+                .filter(|c| c.shanten_after <= min_shanten + 1)
+                .collect();
+            let best = *pool.iter().min_by_key(|c| rank(c))?;
+            if best.shanten_after <= min_shanten {
+                return None; // 不收手也一样，考不到取舍
+            }
+            let fastest_safe = fastest.iter().map(|c| c.danger).min().unwrap();
+            if fastest_safe <= best.danger + 25 {
+                return None; // 退让换来的安全不够明显
+            }
+            if pool.iter().filter(|c| c.danger == best.danger).count() > 1 {
+                return None;
+            }
+            Some(best.tile)
+        }
+        // 认危险牌：手里最容易点炮的那张
+        _ => {
+            let best = candidates.iter().max_by_key(|c| (c.danger, c.tile))?;
+            let second = candidates
+                .iter()
+                .filter(|c| c.tile != best.tile)
+                .map(|c| c.danger)
+                .max()
+                .unwrap_or(0);
+            if best.danger < 50 || best.danger < second + 20 {
+                return None;
+            }
+            if candidates.iter().filter(|c| c.danger == best.danger).count() > 1 {
+                return None;
+            }
+            Some(best.tile)
+        }
+    }?;
+    for c in candidates.iter_mut() {
+        c.is_best = c.tile == answer;
+    }
+    let answer_tile = answer;
+    // 命中后才付完整采样的代价：危险度与粗筛一致，这里补的是分家放铳率与采样口径
+    let full = read::read_table(st, Seat(0));
+    for c in candidates.iter_mut() {
+        let d = full.danger_of(c.tile);
+        c.deal_in_pct = d.deal_in_pct;
+        for (i, o) in full.opponents.iter().enumerate().take(3) {
+            c.per_seat[i] = o
+                .deal_in_pct
+                .get(c.tile.0 as usize)
+                .copied()
+                .unwrap_or(0);
+        }
+    }
+    let answer_reasons = full.danger_of(answer_tile).reasons.clone();
+    let opponents: Vec<DefenseOpponent> = read
+        .opponents
+        .iter()
+        .map(|o| {
+            let p = st.player(o.seat);
+            DefenseOpponent {
+                seat: o.seat,
+                name: o.name.clone(),
+                melds: p.melds.iter().map(|m| (m.kind, m.tile)).collect(),
+                discards: p.discards.iter().map(|d| d.tile).collect(),
+                declared_ting: p.declared_ting,
+                has_pass: p.has_pass,
+                hand_count: p.hand.total() as u8,
+                tenpai_score: o.tenpai_score,
+                tenpai_label: o.tenpai_label.to_string(),
+                pressure: o.pressure,
+            }
+        })
+        .collect();
+    let reveals: Vec<(String, Vec<Tile>, i8)> = read
+        .opponents
+        .iter()
+        .map(|o| {
+            let p = st.player(o.seat);
+            (
+                o.name.clone(),
+                expand_counts(&p.hand),
+                effective_shanten(&p.hand, p.meld_count()),
+            )
+        })
+        .collect();
+    candidates.sort_by(|a, b| {
+        b.is_best
+            .cmp(&a.is_best)
+            .then(a.danger.cmp(&b.danger))
+            .then(a.shanten_after.cmp(&b.shanten_after))
+            .then(a.tile.cmp(&b.tile))
+    });
+    Some(DefenseQuestion {
+        tiles: expand_counts(&own.hand),
+        opponents,
+        wall_remaining: st.wall_remaining().min(255) as u8,
+        stage_label: clock.stage.label().to_string(),
+        stage_focus: clock.stage.focus().to_string(),
+        pattern: pattern.to_string(),
+        candidates,
+        answer_tile,
+        answer_reasons,
+        reveals,
+    })
+}
+
+/// 防守题判分：讲清阶段、按家危险度、现物与座位差异。
+pub fn grade_defense(q: &DefenseQuestion, chosen_tile: Tile) -> Option<DefenseFeedback> {
+    let chosen = q.candidates.iter().find(|c| c.tile == chosen_tile)?.clone();
+    let answer = q.candidates.iter().find(|c| c.tile == q.answer_tile)?.clone();
+    let correct = chosen.tile == q.answer_tile;
+    let seat_desc = |c: &DefenseCandidate| -> String {
+        c.per_seat
+            .iter()
+            .enumerate()
+            .map(|(i, p)| format!("{}{}%", ["下家", "对家", "上家"][i], p))
+            .collect::<Vec<_>>()
+            .join(" / ")
+    };
+    let gen_note = |c: &DefenseCandidate| -> String {
+        let safe: Vec<&str> = c
+            .genbutsu
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| **g)
+            .map(|(i, _)| ["下家", "对家", "上家"][i])
+            .collect();
+        if safe.is_empty() {
+            "对三家都是生张".to_string()
+        } else {
+            format!("对{}是现物", safe.join("、"))
+        }
+    };
+    let head = format!(
+        "{}（牌墙剩 {} 张）· 题型「{}」",
+        q.stage_label, q.wall_remaining, q.pattern
+    );
+    let message = if correct {
+        format!(
+            "{}判对了！打 {} 危险度只有 {}/100（{}），{}。依据：{}。{}",
+            head,
+            chosen.tile.label(),
+            chosen.danger,
+            seat_desc(&chosen),
+            gen_note(&chosen),
+            if q.answer_reasons.is_empty() {
+                "各家牌河里都见过这张".to_string()
+            } else {
+                q.answer_reasons.join("；")
+            },
+            q.stage_focus
+        )
+    } else {
+        let delta = answer.shanten_after - chosen.shanten_after;
+        let cost = if delta > 0 {
+            format!("代价是慢 {} 步向听", delta)
+        } else if delta < 0 {
+            format!("还能快 {} 步向听", -delta)
+        } else {
+            "向听一步不差".to_string()
+        };
+        format!(
+            "{}应打 {}（危险度 {}/100，{}，{}）。你打的 {} 危险度 {}/100（{}，{}），{}。依据：{}。",
+            head,
+            answer.tile.label(),
+            answer.danger,
+            seat_desc(&answer),
+            gen_note(&answer),
+            chosen.tile.label(),
+            chosen.danger,
+            seat_desc(&chosen),
+            gen_note(&chosen),
+            cost,
+            if q.answer_reasons.is_empty() {
+                "答案牌是各家牌河里的现物".to_string()
+            } else {
+                q.answer_reasons.join("；")
+            }
+        )
+    };
+    Some(DefenseFeedback {
+        correct,
+        message,
+        chosen: Some(chosen),
+        answer_tile: q.answer_tile,
+        answer_reasons: q.answer_reasons.clone(),
+        candidates: q.candidates.clone(),
+        reveals: q.reveals.clone(),
+        pattern: q.pattern.clone(),
+        stage_label: q.stage_label.clone(),
+    })
 }
 
 #[cfg(test)]
@@ -2106,25 +2959,63 @@ mod tests {
 
     #[test]
     fn discard_question_is_valid_and_grading_works() {
+        let mut multi_count = 0usize;
+        let mut normal_count = 0usize;
         for seed in 0..150u64 {
             let q = generate_discard(seed);
             assert_eq!(q.tiles.len(), 14);
             assert!(!q.candidates.is_empty());
-            assert!(q.best_shanten <= 1, "seed={seed} 应只出可直接听牌或一向听的题");
+            let multi = q.pattern == "多搭取舍";
+            if multi {
+                multi_count += 1;
+                assert!(q.block_count >= 6, "seed={seed} 多搭题应能拆出 ≥6 块");
+                assert!(
+                    (2..=4).contains(&q.best_shanten),
+                    "seed={seed} 多搭题应出 2~4 向听，实际 {}",
+                    q.best_shanten
+                );
+            } else {
+                normal_count += 1;
+                assert!(
+                    (0..=1).contains(&q.best_shanten),
+                    "seed={seed} 常规题应只出可直接听牌或一向听的题"
+                );
+            }
             let best: Vec<_> = q.candidates.iter().filter(|c| c.is_best).collect();
             assert!(!best.is_empty() && best.len() <= 2);
+            let b0 = best[0];
+            let rank = |c: &DiscardCandidate| {
+                (
+                    c.quality,
+                    c.reserve,
+                    std::cmp::Reverse(c.overlap),
+                )
+            };
             for c in &q.candidates {
                 if c.is_best {
                     assert_eq!(c.shanten_after, q.best_shanten);
-                } else if c.shanten_after == q.best_shanten {
-                    assert!(c.ukeire_total < best[0].ukeire_total);
+                } else if c.shanten_after == q.best_shanten && c.ukeire_total == b0.ukeire_total {
+                    assert!(
+                        rank(c) < rank(b0),
+                        "seed={seed} 进张打平的候选次级判据必须劣于最佳"
+                    );
                 } else {
-                    assert!(c.shanten_after > q.best_shanten);
+                    assert!(
+                        c.shanten_after > q.best_shanten || c.ukeire_total < b0.ukeire_total,
+                        "seed={seed} 非最佳候选必须向听更慢或进张更少"
+                    );
                 }
             }
-            let best_tile = best[0].tile;
+            let best_tile = b0.tile;
             let fb = grade_discard(&q, best_tile).unwrap();
             assert!(fb.correct && fb.quality == "best");
+            assert_eq!(fb.pattern, q.pattern);
+            if multi {
+                assert!(fb.block_plan.iter().any(|l| l.contains("富余")));
+                assert!(fb.message.contains("富余块"), "{}", fb.message);
+            } else {
+                assert!(fb.block_plan.is_empty());
+            }
             if let Some(worse) = q.candidates.iter().find(|c| !c.is_best) {
                 let fb_worse = grade_discard(&q, worse.tile).unwrap();
                 assert!(!fb_worse.correct);
@@ -2135,8 +3026,249 @@ mod tests {
                 };
                 assert_eq!(fb_worse.quality, expected);
                 assert!(!fb_worse.best_discards.is_empty());
+                if multi && worse.shanten_after == q.best_shanten && worse.ukeire_total == b0.ukeire_total
+                {
+                    assert!(
+                        fb_worse.message.contains("比五搭子多"),
+                        "多搭题进张打平时应讲清块数差：{}",
+                        fb_worse.message
+                    );
+                }
             }
         }
+        assert!(
+            multi_count > 0 && normal_count > 0,
+            "两种题型都应出现：常规 {normal_count}、多搭 {multi_count}"
+        );
+    }
+
+    #[test]
+    fn defense_question_covers_patterns_and_grades() {
+        let mut seen: std::collections::HashMap<&'static str, u32> = std::collections::HashMap::new();
+        let mut stages: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // 每题都要跑一局自对弈，debug 口径下单题 ~2.5s；样本压到 18 保证覆盖三种子题型即可
+        for seed in 0..18u64 {
+            let q = generate_defense(seed);
+            assert_eq!(q.tiles.len(), 14, "seed={seed} 本家应有 14 张暗手");
+            let counts = TileCounts::of(&q.tiles);
+            assert!(counts.0.iter().all(|&c| c <= 4), "seed={seed} 出现超发牌");
+            assert!(
+                DEFENSE_PATTERNS.contains(&q.pattern.as_str()),
+                "seed={seed} 非法子题型 {}",
+                q.pattern
+            );
+            seen.insert(Box::leak(q.pattern.clone().into_boxed_str()), 1);
+            stages.insert(q.stage_label.clone());
+            assert!(
+                ["中盘", "末盘"].contains(&q.stage_label.as_str()),
+                "seed={seed} 开局不该出防守题：{}",
+                q.stage_label
+            );
+            if q.opponents.is_empty() {
+                continue; // 兜底题面
+            }
+            assert_eq!(q.opponents.len(), 3);
+            assert_eq!(q.reveals.len(), 3);
+            for o in &q.opponents {
+                assert!(!o.discards.is_empty(), "三家都应有牌河可读");
+                assert!(o.hand_count <= 13);
+                assert!(o.pressure > 0.8 && o.pressure < 1.2);
+            }
+            assert_eq!(
+                q.opponents.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(),
+                vec!["下家", "对家", "上家"]
+            );
+            assert!(!q.candidates.is_empty());
+            let answer = q.candidates.iter().find(|c| c.is_best).expect("答案必须在候选里");
+            assert_eq!(answer.tile, q.answer_tile);
+            assert_eq!(
+                q.candidates.iter().filter(|c| c.is_best).count(),
+                1,
+                "seed={seed} 答案必须唯一"
+            );
+            // 答案与候选表自洽：危险度 / 分家放铳率 / 现物标记
+            for c in &q.candidates {
+                assert!(c.danger <= 100 && c.deal_in_pct <= 100);
+                assert!(c.per_seat.iter().all(|p| *p <= 100));
+                if c.genbutsu.iter().any(|g| *g) {
+                    assert!(c.danger < 100, "现物不该被判成一票否决");
+                }
+            }
+            let fb = grade_defense(&q, q.answer_tile).unwrap();
+            assert!(fb.correct, "{}", fb.message);
+            assert!(fb.message.contains("危险度"), "{}", fb.message);
+            assert!(fb.message.contains("现物") || fb.message.contains("生张"));
+            let worse = q.candidates.iter().find(|c| !c.is_best).unwrap();
+            let fb_worse = grade_defense(&q, worse.tile).unwrap();
+            assert!(!fb_worse.correct);
+            assert!(fb_worse.message.contains("应打"), "{}", fb_worse.message);
+            if q.pattern == "该不该收手" {
+                assert!(answer.shanten_after > q.candidates.iter().map(|c| c.shanten_after).min().unwrap(),
+                    "收手题的答案必须退一步向听");
+            }
+            if q.pattern == "选最安全的一张" {
+                assert_eq!(
+                    answer.shanten_after,
+                    q.candidates.iter().map(|c| c.shanten_after).min().unwrap(),
+                    "安全牌题的答案不该退向听"
+                );
+            }
+            // 同 seed 同题（可复现）
+            if seed == 0 && !q.opponents.is_empty() {
+                let q2 = generate_defense(seed);
+                assert_eq!(q2.tiles, q.tiles);
+                assert_eq!(q2.answer_tile, q.answer_tile);
+            }
+        }
+        assert_eq!(
+            seen.len(),
+            DEFENSE_PATTERNS.len(),
+            "三种子题型都应出现：{:?}",
+            seen
+        );
+        assert!(!stages.is_empty());
+    }
+
+    #[test]
+    fn defense_reveals_are_physically_legal_and_explainable() {
+        let mut checked = 0;
+        for seed in 0..9u64 {
+            let q = generate_defense(seed);
+            if q.opponents.is_empty() {
+                continue;
+            }
+            for (name, hand, shanten) in &q.reveals {
+                let counts = TileCounts::of(hand);
+                assert!(counts.0.iter().all(|&c| c <= 4), "{name} 超发牌");
+                assert!(-1 <= *shanten && *shanten <= 8, "{name} 向听越界 {shanten}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 0, "应至少校验过一批揭示手牌");
+    }
+
+    #[test]
+    fn strength_levels_restrict_shapes() {
+        // 低强度：向听题必须牌型整齐（≤3 向听）且标准型不劣于七对
+        for seed in 0..30u64 {
+            let q = generate_shanten_at(seed, Strength(1));
+            assert!(q.answer_exact <= 3, "seed={seed} 低强度应出整齐形，实际 {q:?}");
+            let counts = TileCounts::of(&q.tiles);
+            let seven = shanten::shanten_seven_pairs(&counts, 0).unwrap_or(8);
+            assert!(q.answer_exact <= seven, "seed={seed} 低强度不该出现七对歧义");
+        }
+        // 低强度切牌题以常规效率为主，高强度以多搭取舍为主
+        let mut easy_multi = 0;
+        let mut hard_multi = 0;
+        for seed in 0..12u64 {
+            if generate_discard_at(seed, Strength(1)).pattern == "多搭取舍" {
+                easy_multi += 1;
+            }
+            if generate_discard_at(seed, Strength(7)).pattern == "多搭取舍" {
+                hard_multi += 1;
+            }
+        }
+        assert!(
+            easy_multi * 2 <= hard_multi,
+            "高强度应更多多搭题：低 {easy_multi} / 高 {hard_multi}"
+        );
+        // 低强度听口只出基础五型，高强度只出进阶形状（兜底题除外）
+        let basic = ["两面听", "双碰听", "嵌张听", "边张听", "单钓听"];
+        for seed in 0..24u64 {
+            let q = generate_waits_at(seed, Strength(1));
+            assert!(basic.contains(&q.pattern.as_str()), "seed={seed} 低强度听口越界：{}", q.pattern);
+            let h = generate_waits_at(seed, Strength(7));
+            assert!(
+                !["两面听", "双碰听", "嵌张听"].contains(&h.pattern.as_str()),
+                "seed={seed} 高强度应优先多面 / 冷门听口：{}",
+                h.pattern
+            );
+        }
+        // 低强度算番题只出四个常见主番
+        for seed in 0..16u64 {
+            let q = generate_fan_at(seed, Strength(1));
+            assert!(
+                ["平胡", "大对子", "七对", "清一色"].contains(&q.pattern.as_str()),
+                "seed={seed} 低强度番型超纲：{}",
+                q.pattern
+            );
+        }
+        // 低强度进张题不出复合形 / 愚形
+        for seed in 0..12u64 {
+            let q = generate_ukeire_at(seed, Strength(1));
+            assert!(
+                q.pattern == "好形一向听（两面进张）" || q.pattern == "普通一向听",
+                "seed={seed} 低强度进张题超纲：{}",
+                q.pattern
+            );
+        }
+        // 同 seed 同强度必须可复现
+        let a = generate_waits_at(9, Strength(7));
+        let b = generate_waits_at(9, Strength(7));
+        assert_eq!(a.tiles, b.tiles);
+        assert_eq!(a.pattern, b.pattern);
+    }
+
+    #[test]
+    fn strength_levels_restrict_read_and_route() {
+        // 低强度读牌只出「副露领先」（一眼可判断），高强度必须读牌河。
+        // 读牌单题要跑一整局自对弈 + 蒙特卡洛采样，样本压到 6 个 seed。
+        for seed in 0..6u64 {
+            let q = generate_read_at(seed * 5 + 2, Strength(1));
+            assert!(
+                q.pattern.starts_with("副露领先"),
+                "seed={seed} 低强度应出副露领先局：{}",
+                q.pattern
+            );
+            let h = generate_read_at(seed * 5 + 2, Strength(5));
+            assert!(
+                !h.pattern.starts_with("副露领先"),
+                "seed={seed} 高强度应出必须读牌河的局：{}",
+                h.pattern
+            );
+        }
+        // 高强度读牌答案仍须唯一（tight 只是收窄差距，不放宽判分）
+        for seed in 0..3u64 {
+            let q = generate_read_at(seed * 11 + 3, Strength(7));
+            let best = q.reveals[q.answer_index].shanten;
+            for (i, r) in q.reveals.iter().enumerate() {
+                if i != q.answer_index {
+                    assert!(r.shanten > best, "seed={seed} 答案应唯一最小：{:?}", q.reveals);
+                }
+            }
+        }
+        // 低强度路线题只出平胡 / 七对，且牌已经不远
+        for seed in 0..10u64 {
+            let q = generate_route_at(seed * 3 + 1, Strength(1));
+            assert!(
+                q.target == RouteKind::PingHu || q.target == RouteKind::QiDui,
+                "seed={seed} 低强度路线超纲：{}",
+                q.target.label()
+            );
+            assert!(q.best_shanten <= 1, "seed={seed} 低强度路线题向听过深：{}", q.best_shanten);
+        }
+        // 每一档都必须能出得了题（题面非空、四条路线齐）
+        for level in 1..=7u8 {
+            let q = generate_route_at(level as u64 + 40, Strength(level));
+            assert_eq!(q.options.len(), 4, "强度 {level} 路线题缺选项");
+        }
+    }
+
+    #[test]
+    fn strength_profiles_are_distinct_and_match_gates() {
+        // 档位说明是给前端直接显示的，必须逐档不同（1~2、3~4 允许同口径但文字要写明）
+        for level in 1..=7u8 {
+            let p = profile_of(level);
+            assert_eq!(p.level, level, "强度 {level} 应回显自身档位");
+            assert!(!p.label.is_empty() && !p.focus.is_empty() && !p.skip.is_empty());
+        }
+        assert_eq!(profile_of(0).level, 1, "越界强度应夹到 1");
+        assert_eq!(profile_of(9).level, 7, "越界强度应夹到 7");
+        assert_ne!(profile_of(1).focus, profile_of(5).focus);
+        assert_ne!(profile_of(5).focus, profile_of(7).focus);
+        // 文字承诺的筛选必须在代码里真的存在：低档不得出现高强度侧重点
+        assert!(profile_of(1).skip.contains("多搭取舍"));
+        assert!(profile_of(7).focus.contains("六搭"));
     }
 
     #[test]

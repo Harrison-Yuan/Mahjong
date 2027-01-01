@@ -13,6 +13,7 @@ pub mod fan;
 pub mod hand;
 pub mod learn;
 pub mod lookahead;
+pub mod phase;
 pub mod read;
 pub mod replay;
 pub mod rules;

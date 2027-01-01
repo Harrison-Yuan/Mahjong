@@ -16,6 +16,7 @@ const emit = defineEmits<{
   (e: 'pick', index: number): void
   (e: 'deselect'): void
   (e: 'fallback'): void
+  (e: 'zoom', value: number): void
 }>()
 
 const host = ref<HTMLDivElement | null>(null)
@@ -44,6 +45,7 @@ onMounted(() => {
         if (!props.loading) emit('deselect')
       },
     )
+    scene.onZoomChange = (z) => emit('zoom', z)
     scene.updateState(props.state)
     scene.setHighlights(highlightState())
     scene.onContextLost = () => {
@@ -55,6 +57,13 @@ onMounted(() => {
     emit('fallback')
   }
 })
+
+/** 交回给牌桌上的“复位”标签调用 */
+function resetZoom() {
+  scene?.setZoom(1)
+}
+
+defineExpose({ resetZoom })
 
 watch(
   () => props.state,

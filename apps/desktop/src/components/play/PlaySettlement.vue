@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { SettlementView } from '../../api'
 import type { SettleLineGroup } from '../../settlement'
 import { seatName } from './playHelpers'
 
-defineProps<{
+const props = defineProps<{
   settlement: SettlementView
   settleGroups: SettleLineGroup[]
   loading: boolean
@@ -12,6 +13,22 @@ defineProps<{
 const emit = defineEmits<{
   (e: 'newGame'): void
 }>()
+
+/** 情境番：一手难遇，命中时在标题下单独亮出来，避免淹在算番长表里 */
+const CONTEXT_FANS = new Set([
+  'gang_shang_hua',
+  'gang_shang_pao',
+  'qiang_gang_hu',
+  'haidi_laoyue',
+  'hedi_laoyu',
+  'tian_hu',
+  'di_hu',
+  'bao_ting',
+  'lian_zhuang',
+])
+const contextFans = computed(() =>
+  (props.settlement.fanSheet?.lines ?? []).filter((l) => CONTEXT_FANS.has(l.id)),
+)
 </script>
 
 <template>
@@ -25,6 +42,11 @@ const emit = defineEmits<{
             · {{ seatName(settlement.winner) }}和牌
           </template>
         </h2>
+        <div v-if="contextFans.length" class="settle-context">
+          <span v-for="f in contextFans" :key="f.id" class="ctx-chip">
+            {{ f.label }} +{{ f.value }} 番
+          </span>
+        </div>
         <p class="settle-sub">
           <template v-if="settlement.winTile">
             和牌张：{{ settlement.winTile.label }}
@@ -42,6 +64,7 @@ const emit = defineEmits<{
       <div class="fan-lines">
         <div v-for="l in settlement.fanSheet.lines" :key="l.id" class="fan-line">
           <span class="fan-name">{{ l.label }}</span>
+          <span v-if="l.kind === 'additive'" class="kind-tag kind-tag--additive">附加</span>
           <span class="fan-value">+{{ l.value }} 番</span>
           <span class="muted">{{ l.detail }}</span>
         </div>

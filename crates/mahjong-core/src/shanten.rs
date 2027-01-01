@@ -583,6 +583,282 @@ pub fn standard_decomposition(counts: &TileCounts, open_melds: u8) -> StandardDe
     }
 }
 
+/// 一块：面子、对子或一副搭子（附等张）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Block {
+    /// 顺子 / 刻子 / 两面 / 嵌张 / 边张 / 对子搭
+    pub kind: &'static str,
+    pub tiles: Vec<Tile>,
+    /// 这块等哪些牌能升级成面子（已成型面子为空）
+    pub waits: Vec<Tile>,
+    /// 面子记 2、其余记 1（对应向听公式里的权重）
+    pub value: u8,
+    /// 是否属于「计入向听的五块」；false 即富余块，搭子过剩时要拆的就是它
+    pub kept: bool,
+}
+
+/// 五搭子视角的分块结果：能拆几块、超出几块、留下的搭子好不好。
+#[derive(Clone, Debug)]
+pub struct BlockPlan {
+    /// 全部可拆块，按价值与质量从高到低排；前 `5 − 副露数` 块标为 `kept`
+    pub blocks: Vec<Block>,
+    /// 未成块的浮牌
+    pub floaters: Vec<Tile>,
+    /// 可拆块数（含副露）；胡牌正好需要 5 块
+    pub count: u8,
+    /// `count − 5`，正数就是搭子过剩、多出来的块数
+    pub surplus: i8,
+    /// 计入向听的块价值合计（面子记 2），等于 8 − 标准型向听
+    pub units: u8,
+    /// 保留块质量分：面子 6 / 两面 4 / 对子搭 3 / 嵌张 2 / 边张 1
+    pub quality: u16,
+    /// 富余块里最好一块的分，0 表示没有富余块（即没有弹性）
+    pub reserve: u16,
+    /// 被两副以上保留块共用的等张牌种数（重叠进张，越大越虚）
+    pub overlap: u8,
+}
+
+fn block_score(kind: &str) -> u16 {
+    match kind {
+        "顺子" | "刻子" => 6,
+        "两面" => 4,
+        "对子搭" => 3,
+        "嵌张" => 2,
+        _ => 1,
+    }
+}
+
+fn mk_block(kind: &'static str, tiles: Vec<Tile>) -> Block {
+    let meld = kind == "顺子" || kind == "刻子";
+    let value = if meld { 2 } else { 1 };
+    // 两张的块统一按牌形定名（12/89 是边张、13 是嵌张、其余连张是两面、对子是对子搭）
+    let kind = if meld { kind } else { taatsu_label(&tiles) };
+    Block {
+        waits: if meld { Vec::new() } else { group_waits(&tiles) },
+        kind,
+        tiles,
+        value,
+        kept: false,
+    }
+}
+
+/// 不计五搭子上限的最大分块。
+#[derive(Clone)]
+struct Pack {
+    blocks: Vec<Block>,
+    floaters: Vec<Tile>,
+}
+
+impl Pack {
+    fn units(&self) -> u8 {
+        self.blocks.iter().map(|b| b.value as u8).sum()
+    }
+    fn quality(&self) -> u16 {
+        self.blocks.iter().map(|b| block_score(b.kind)).sum()
+    }
+}
+
+fn take_pack(best: &mut Option<Pack>, cand: Pack) {
+    let better = best
+        .as_ref()
+        .map(|b| {
+            (cand.units(), cand.quality(), cand.blocks.len())
+                > (b.units(), b.quality(), b.blocks.len())
+        })
+        .unwrap_or(true);
+    if better {
+        *best = Some(cand);
+    }
+}
+
+fn pack_step(work: TileCounts, memo: &mut HashMap<u128, Pack>) -> Pack {
+    let key = pack_counts(&work);
+    if let Some(hit) = memo.get(&key) {
+        return hit.clone();
+    }
+    let Some(i) = (0..KIND_COUNT as u8).find(|&k| work.count(Tile(k)) > 0) else {
+        let empty = Pack {
+            blocks: Vec::new(),
+            floaters: Vec::new(),
+        };
+        memo.insert(key, empty.clone());
+        return empty;
+    };
+    let tile = Tile(i);
+    let suited = tile.is_suited();
+    let rank = tile.rank();
+    let mut best: Option<Pack> = None;
+
+    // 1) 刻子
+    if work.count(tile) >= 3 {
+        let mut next = work;
+        remove_copies(&mut next, tile, 3);
+        let mut child = pack_step(next, memo);
+        child.blocks.push(mk_block("刻子", vec![tile, tile, tile]));
+        take_pack(&mut best, child);
+    }
+    // 2) 顺子
+    if suited && rank <= 7 {
+        let t1 = Tile(i + 1);
+        let t2 = Tile(i + 2);
+        if work.count(t1) > 0 && work.count(t2) > 0 {
+            let mut next = work;
+            next.remove(tile);
+            next.remove(t1);
+            next.remove(t2);
+            let mut child = pack_step(next, memo);
+            child.blocks.push(mk_block("顺子", vec![tile, t1, t2]));
+            take_pack(&mut best, child);
+        }
+    }
+    // 3) 对子（可做将也可碰，统一按对子搭计）
+    if work.count(tile) >= 2 {
+        let mut next = work;
+        remove_copies(&mut next, tile, 2);
+        let mut child = pack_step(next, memo);
+        child.blocks.push(mk_block("对子搭", vec![tile, tile]));
+        take_pack(&mut best, child);
+    }
+    // 4) 两面 / 嵌张
+    if suited && rank < 9 {
+        let t1 = Tile(i + 1);
+        if work.count(t1) > 0 {
+            let mut next = work;
+            next.remove(tile);
+            next.remove(t1);
+            let mut child = pack_step(next, memo);
+            child.blocks.push(mk_block("两面", vec![tile, t1]));
+            take_pack(&mut best, child);
+        }
+        if rank <= 7 {
+            let t2 = Tile(i + 2);
+            if work.count(t2) > 0 {
+                let mut next = work;
+                next.remove(tile);
+                next.remove(t2);
+                let mut child = pack_step(next, memo);
+                child.blocks.push(mk_block("嵌张", vec![tile, t2]));
+                take_pack(&mut best, child);
+            }
+        }
+    }
+    // 5) 作浮牌保留
+    let mut next = work;
+    next.remove(tile);
+    let mut child = pack_step(next, memo);
+    child.floaters.push(tile);
+    take_pack(&mut best, child);
+
+    let solved = best.expect("至少能把整手牌记为浮牌");
+    memo.insert(key, solved.clone());
+    solved
+}
+
+/// 按「最大分块」视角给手牌分块：不设 4 面子／4 搭子上限，因此能暴露六搭、七搭。
+/// 前 `5 − 副露数` 块计入向听（`kept`），其余为富余块。
+pub fn plan_blocks(counts: &TileCounts, open_melds: u8) -> BlockPlan {
+    let pack = pack_step(*counts, &mut HashMap::new());
+    let mut blocks = pack.blocks;
+    blocks.sort_by(|a, b| {
+        (b.value, block_score(b.kind))
+            .cmp(&(a.value, block_score(a.kind)))
+            .then_with(|| a.tiles.cmp(&b.tiles))
+    });
+    let slots = 5usize.saturating_sub(open_melds as usize);
+    let slots = if slots == 0 { 1 } else { slots };
+    for (idx, b) in blocks.iter_mut().enumerate() {
+        b.kept = idx < slots;
+    }
+    let kept: Vec<&Block> = blocks.iter().filter(|b| b.kept).collect();
+    let units = kept.iter().map(|b| b.value as u8).sum::<u8>() + open_melds * 2;
+    let quality =
+        kept.iter().map(|b| block_score(b.kind)).sum::<u16>() + 6 * open_melds as u16;
+    let reserve = blocks
+        .iter()
+        .filter(|b| !b.kept)
+        .map(|b| block_score(b.kind))
+        .max()
+        .unwrap_or(0);
+    let count = blocks.len() as u8 + open_melds;
+    // 重叠等张：同一张牌被两副以上保留块等着，名义进张其实只算一副
+    let mut seen: Vec<Tile> = Vec::new();
+    for i in 0..kept.len() {
+        for j in (i + 1)..kept.len() {
+            for w in &kept[i].waits {
+                if kept[j].waits.contains(w) && !seen.contains(w) {
+                    seen.push(*w);
+                }
+            }
+        }
+    }
+    BlockPlan {
+        blocks,
+        floaters: pack.floaters,
+        count,
+        surplus: count as i8 - 5,
+        units,
+        quality,
+        reserve,
+        overlap: seen.len() as u8,
+    }
+}
+
+impl BlockPlan {
+    /// 教学展示：保留块一块一行，富余块单列，末尾点出该拆哪一副。
+    pub fn describe(&self) -> Vec<String> {
+        let line = |b: &Block| -> String {
+            let tiles = group_tiles(b);
+            if b.waits.is_empty() {
+                format!("{} {}", b.kind, tiles)
+            } else {
+                let waits = b
+                    .waits
+                    .iter()
+                    .map(|t| t.label())
+                    .collect::<Vec<_>>()
+                    .join("、");
+                format!("{} {}（等 {}）", b.kind, tiles, waits)
+            }
+        };
+        let mut out = Vec::new();
+        for b in self.blocks.iter().filter(|b| b.kept) {
+            out.push(line(b));
+        }
+        for b in self.blocks.iter().filter(|b| !b.kept) {
+            out.push(format!("富余 {}", line(b)));
+        }
+        if !self.floaters.is_empty() {
+            let list = self
+                .floaters
+                .iter()
+                .map(|t| t.label())
+                .collect::<Vec<_>>()
+                .join("、");
+            out.push(format!("浮牌 {}", list));
+        }
+        if self.surplus > 0 {
+            let worst = self
+                .blocks
+                .iter()
+                .filter(|b| !b.kept)
+                .min_by_key(|b| block_score(b.kind));
+            let hint = match worst {
+                Some(w) => format!("，该拆的是最差的富余块 {} {}", w.kind, group_tiles(w)),
+                None => String::new(),
+            };
+            out.push(format!(
+                "能拆 {} 块、比五搭子多 {} 块{}（保留块重叠等张 {} 种）",
+                self.count, self.surplus, hint, self.overlap
+            ));
+        }
+        out
+    }
+}
+
+fn group_tiles(b: &Block) -> String {
+    b.tiles.iter().map(|t| t.label()).collect::<Vec<_>>().join("")
+}
+
 /// 纯刻子路线（大对子）向听：闭式公式（仅刻子/对子）。
 pub fn shanten_all_triplets(counts: &TileCounts, open_melds: u8) -> i8 {
     if open_melds > MAX_MELDS {
@@ -764,6 +1040,66 @@ mod tests {
         assert_eq!(d.taatsu, vec![vec![Tile(21), Tile(22)]]);
         assert_eq!(taatsu_label(&d.taatsu[0]), "两面");
         assert_eq!(d.leftovers, vec![Tile(13), Tile(19)]);
+    }
+
+    #[test]
+    fn plan_blocks_exposes_sixth_block_and_worst_shape() {
+        // 一手典型的「六搭」：123m 456m + 56p 99p + 12s 78s（2 面子 + 4 搭子 = 6 块）
+        let indices = [0u8, 1, 2, 3, 4, 5, 13, 14, 18, 19, 24, 25, 17, 17];
+        let tiles: Vec<Tile> = indices.iter().map(|&i| Tile(i)).collect();
+        let counts = TileCounts::of(&tiles);
+        let plan = plan_blocks(&counts, 0);
+        assert_eq!(tiles.len(), 14);
+        // 块数必须超过五搭子，且富余块就是最差的边张
+        assert!(plan.count >= 6, "应能拆出 ≥6 块，实际 {:?}", plan.blocks);
+        assert_eq!(plan.surplus, plan.count as i8 - 5);
+        let surplus: Vec<&Block> = plan.blocks.iter().filter(|b| !b.kept).collect();
+        assert_eq!(surplus.len(), (plan.count - 5) as usize);
+        assert!(
+            surplus.iter().all(|b| block_score(b.kind) <= 4),
+            "富余块应是搭子：{:?}",
+            surplus
+        );
+        // 保留块数量恰为 5，且总牌张不超过手牌
+        let kept = plan.blocks.iter().filter(|b| b.kept).count();
+        assert_eq!(kept, 5);
+        let used: usize = plan.blocks.iter().map(|b| b.tiles.len()).sum::<usize>()
+            + plan.floaters.len();
+        assert_eq!(used, 14, "分块 + 浮牌应覆盖全部 14 张");
+        // 面子价值 2、搭子价值 1；保留五块的价值合计应落在向听公式区间内
+        assert!(plan.units >= 6 && plan.units <= 9, "units={}", plan.units);
+        // 富余块正是最差的边张 12s（1 分），两面与对子搭都被保留
+        assert_eq!(
+            plan.reserve,
+            1,
+            "富余块应是边张: {:?}",
+            plan.blocks
+                .iter()
+                .map(|b| (b.kind, b.kept, b.tiles.iter().map(|t| t.label()).collect::<String>()))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(plan.quality, 6 + 6 + 4 + 4 + 3);
+        // 展示文本必须点出「比五搭子多」和该拆的富余块
+        let desc = plan.describe();
+        assert!(
+            desc.iter().any(|l| l.contains("比五搭子多")),
+            "{:?}",
+            desc
+        );
+        assert!(desc.iter().any(|l| l.starts_with("富余")), "{:?}", desc);
+    }
+
+    #[test]
+    fn plan_blocks_five_block_hand_has_no_surplus() {
+        // 123m 456m 789m 12p 55p（3 面子 + 1 两面 + 1 对）= 正好五块
+        let indices = [0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 13];
+        let tiles: Vec<Tile> = indices.iter().map(|&i| Tile(i)).collect();
+        let plan = plan_blocks(&TileCounts::of(&tiles), 0);
+        assert_eq!(plan.count, 5);
+        assert_eq!(plan.surplus, 0);
+        assert_eq!(plan.reserve, 0);
+        assert!(plan.blocks.iter().all(|b| b.kept));
+        assert!(!plan.describe().iter().any(|l| l.contains("比五搭子多")));
     }
 
     #[test]

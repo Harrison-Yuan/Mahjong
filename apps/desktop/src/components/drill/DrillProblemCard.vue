@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { DrillFeedbackView, DrillKindKey, DrillQuestionView } from '../../api'
 import TileFace from '../TileFace.vue'
 import DrillFeedbackPanel from './DrillFeedbackPanel.vue'
 import DrillOptionPanel from './DrillOptionPanel.vue'
 
-defineProps<{
+const props = defineProps<{
   kind: DrillKindKey
   question: DrillQuestionView | null
   feedback: DrillFeedbackView | null
@@ -19,6 +20,10 @@ defineProps<{
   bestStreak: number
   reviewing: boolean
 }>()
+
+/** 点一张手牌即作答的题型：选弃牌与防守题 */
+const pickable = computed(() => props.kind === 'discard' || props.kind === 'defense')
+const defense = computed(() => (props.kind === 'defense' ? props.question?.defense : null))
 
 const emit = defineEmits<{
   (e: 'skip'): void
@@ -79,22 +84,74 @@ const emit = defineEmits<{
           中盘（牌墙剩 {{ question.wallRemaining }} 张，已打 {{ question.discardsTotal }} 张），
           下面这手 14 张是你的手牌。只根据三家对手的<b>牌河与副露</b>推测：谁的手牌最接近听牌？
         </template>
+        <template v-else-if="kind === 'defense'">
+          下面这手 14 张是你的手牌。先看三家对手的<b>副露与牌河</b>，判断谁最像听牌、该防谁。
+        </template>
         <template v-else>
           下面这手 14 张牌，打哪一张能最快下叫 / 保持最快向听？（点击手牌选择）
         </template>
       </p>
 
-      <div class="hand" :class="{ 'hand--pickable': kind === 'discard' && !answered }">
+      <!-- 防守题：牌局阶段 + 三家公开信息 -->
+      <div v-if="defense" class="defense">
+        <p class="defense-stage" :title="defense.stageFocus">
+          <b>{{ defense.stageLabel }}</b>
+          <span class="defense-wall">（牌墙剩 {{ defense.wallRemaining }} 张）</span>
+          <span v-if="defense.stageFocus" class="defense-focus">{{ defense.stageFocus }}</span>
+        </p>
+        <div class="defense-opps">
+          <div
+            v-for="o in defense.opponents"
+            :key="o.seat"
+            class="defense-opp"
+            :class="{ 'defense-opp--ting': o.declaredTing }"
+          >
+            <div class="defense-opp-head">
+              <b>{{ o.name }}</b>
+              <span class="tag" :title="`座位权重：点炮给${o.name}的代价倍数`">
+                {{ o.name }} ×{{ o.pressure.toFixed(2) }}
+              </span>
+              <span class="tag tag--gold">听牌分 {{ o.tenpaiScore }} · {{ o.tenpaiLabel }}</span>
+              <span v-if="o.declaredTing" class="tag tag--pass">已报听</span>
+              <span v-if="o.hasPass" class="tag">有豆</span>
+              <span class="muted">暗手 {{ o.handCount }} 张</span>
+            </div>
+            <div class="defense-opp-row">
+              <span class="decomp-label">副露</span>
+              <span v-if="!o.melds.length" class="muted">无</span>
+              <span v-for="(m, mi) in o.melds" :key="`d-m-${mi}`" class="block-group block-group--meld">
+                <TileFace :index="m.tile.index" :suit="m.tile.suit" :rank="m.tile.rank" size="xs" />
+                <span class="block-kind">{{ m.label }}</span>
+              </span>
+            </div>
+            <div class="defense-opp-row">
+              <span class="decomp-label">牌河</span>
+              <span v-if="!o.discards.length" class="muted">无</span>
+              <TileFace
+                v-for="(t, ti) in o.discards"
+                :key="`d-r-${ti}`"
+                :index="t.index"
+                :suit="t.suit"
+                :rank="t.rank"
+                size="xs"
+              />
+            </div>
+          </div>
+        </div>
+        <p class="defense-ask">这手牌该打哪一张？</p>
+      </div>
+
+      <div class="hand" :class="{ 'hand--pickable': pickable && !answered }">
         <button
           v-for="(t, i) in question.tiles"
           :key="`${t.index}-${i}`"
           type="button"
           class="tile-btn"
           :class="{
-            'tile-btn--selected': kind === 'discard' && selectedTile === t.index,
-            'tile-btn--disabled': kind !== 'discard' || answered,
+            'tile-btn--selected': pickable && selectedTile === t.index,
+            'tile-btn--disabled': !pickable || answered,
           }"
-          :disabled="kind !== 'discard' || answered || loading"
+          :disabled="!pickable || answered || loading"
           @click="emit('pickDiscard', t.index)"
         >
           <TileFace :index="t.index" :suit="t.suit" :rank="t.rank" size="l" />
@@ -118,6 +175,7 @@ const emit = defineEmits<{
         v-if="feedback"
         :feedback="feedback"
         :question="question"
+        :last-answer="lastAnswer"
         :loading="loading"
         @next="emit('next')"
       />

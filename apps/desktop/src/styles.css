@@ -287,6 +287,108 @@ label {
   padding: 0 3px;
 }
 
+/* 防守题题面（DrillProblemCard）：牌局阶段 + 三家公开信息 */
+.defense {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.defense-stage {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--gold-border);
+  background: var(--gold-bg);
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.defense-stage b {
+  color: var(--gold);
+  font-size: 13.5px;
+}
+
+.defense-wall {
+  color: var(--gold-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.defense-focus {
+  flex-basis: 100%;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ink-dim);
+}
+
+/* 三家卡片：宽度不够时自动折行，不必额外断点 */
+.defense-opps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+  gap: 8px;
+}
+
+.defense-opp {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+}
+
+.defense-opp--ting {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+}
+
+.defense-opp-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.defense-opp-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.defense-ask {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+@media (max-width: 760px) {
+  .defense {
+    gap: 6px;
+  }
+  .defense-opps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .defense-opp,
+  .defense-stage {
+    padding: 7px 8px;
+  }
+  .defense-opp-head {
+    font-size: 12px;
+  }
+  .defense-opp-row .decomp-label {
+    width: auto;
+  }
+}
+
 /* 桌面端键位角标：手机上不显示 */
 .kbd,
 .kbd-only {

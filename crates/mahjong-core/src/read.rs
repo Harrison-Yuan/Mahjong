@@ -16,6 +16,22 @@ use crate::shanten;
 use crate::state::{Seat, TableState};
 use crate::tile::{suit_name, Tile, TileCounts, KIND_COUNT, SUITED_KINDS, TILE_COPIES};
 
+/// 听牌可能性的副露组数基线（下标 = 副露组数 0..=4）。
+/// 来源：`examples/calibration.rs` 的 `ting` 段（专家四家自对弈真值表）。
+/// 0 组门清并非「零风险」——实测门清 + 牌河 12～17 张时已有约 73% 听牌。
+pub const TING_BASE: [i32; 5] = [0, 4, 27, 73, 88];
+/// 每张牌河带来的听牌分增量（千分比，即 54 = 每张 +5.4 分），按副露组数分档。
+pub const TING_STEP: [i32; 5] = [54, 51, 41, 13, 0];
+/// 末盘额外加分：牌越少，剩下的巡目越可能直接被和。
+pub const TING_LATE_BONUS: i32 = 4;
+/// 启发式听牌分上限（报听才是 100，启发式永远不给满）。
+pub const TING_CAP: i32 = 94;
+/// 现物乘子：某家牌河打过的牌对他危险度打几折。
+/// 捉鸡无振听，对手自己丢过的牌照样能和——实测「现物 / 生张」放铳率比在 0.28～0.55 之间
+/// （`calibration.rs` 的 `danger` 段；赢家口径只有几十例，不确定度大），
+/// 取 0.45 作为「明显更安全但不是绝对安全」的折中，旧值 0.22 高估了现物的保护力。
+pub const GENBUTSU_DISCOUNT: f32 = 0.45;
+
 /// 对手可能做的牌型路线（由牌河与副露推断）。
 #[derive(Clone, Debug)]
 pub struct RouteRead {
@@ -47,6 +63,10 @@ pub struct OpponentRead {
     pub declared_ting: bool,
     /// 该对手副露组数
     pub meld_count: u8,
+    /// 座位压力：点炮给下家代价最高（见 [`crate::phase::seat_pressure`]）
+    pub pressure: f32,
+    /// 牌局阶段：开局 / 中盘 / 末盘
+    pub stage_label: &'static str,
     /// 该对手牌河中的牌（熟张）
     pub discards: Vec<Tile>,
     /// 约束采样：在「该对手已听牌」的前提下，打各牌种被其和牌的条件概率 0..=100（按牌种索引）
@@ -95,6 +115,10 @@ pub struct TableRead {
     pub viewer: Seat,
     /// 巡目进度 0..=100（越大越接近终盘）
     pub stage: u8,
+    /// 牌局阶段标签：开局 / 中盘 / 末盘
+    pub stage_label: &'static str,
+    /// 该阶段该把注意力放在哪（教学一句话）
+    pub stage_focus: &'static str,
     pub opponents: Vec<OpponentRead>,
     /// 按牌种索引（0..KIND_COUNT）
     pub danger: Vec<TileDanger>,
@@ -147,9 +171,16 @@ pub fn table_visible(state: &TableState, viewer: Seat) -> TileCounts {
     visible
 }
 
-/// 根据牌桌公开信息读牌（`viewer` 为本家座位）。
+/// 根据牌桌公开信息读牌（`viewer` 为本家视角，默认采样手数）。
 pub fn read_table(state: &TableState, viewer: Seat) -> TableRead {
-    let stage = (1.0 - state.wall_remaining() as f32 / 55.0).clamp(0.0, 1.0);
+    read_table_with(state, viewer, DEAL_IN_SAMPLES)
+}
+
+/// 同上，但可指定每家的约束采样手数；传 `0` 得到「只算启发式、不做采样」的轻量版本，
+/// 供出题搜索等高频路径先做粗筛，命中后再跑完整版本。
+pub fn read_table_with(state: &TableState, viewer: Seat, samples: usize) -> TableRead {
+    let clock = crate::phase::Clock::of(state);
+    let stage = clock.progress as f32 / 100.0;
     let visible = table_visible(state, viewer);
     let mut opponents = Vec::new();
     for i in 0..4u8 {
@@ -166,7 +197,7 @@ pub fn read_table(state: &TableState, viewer: Seat) -> TableRead {
             seat,
             opp.tenpai_score,
             &mut rng,
-            DEAL_IN_SAMPLES,
+            samples,
         );
         opp.conditional_pct = conditional_pct;
         opp.deal_in_pct = deal_in_pct;
@@ -235,7 +266,9 @@ pub fn read_table(state: &TableState, viewer: Seat) -> TableRead {
 
     TableRead {
         viewer,
-        stage: (stage * 100.0).round() as u8,
+        stage: clock.progress,
+        stage_label: clock.stage.label(),
+        stage_focus: clock.stage.focus(),
         opponents,
         danger,
     }
@@ -453,12 +486,7 @@ fn waits_of(hand: &TileCounts, melds: u8) -> Vec<Tile> {
 }
 
 fn relative_name(viewer: Seat, seat: Seat) -> &'static str {
-    match seat.distance_from(viewer) {
-        1 => "下家",
-        2 => "对家",
-        3 => "上家",
-        _ => "本家",
-    }
+    crate::phase::seat_name_from(viewer, seat)
 }
 
 fn read_opponent(
@@ -524,23 +552,17 @@ fn read_opponent(
         }
     }
 
-    // 2) 听牌可能性（启发式）
+    // 2) 听牌可能性（启发式，系数来自 examples/calibration.rs 的真值拟合）
     let tenpai_score: u8 = if p.declared_ting {
         100
     } else {
-        let mut tp: i32 = match meld_count {
-            0 => 0,
-            1 => 18,
-            2 => 42,
-            3 => 72,
-            _ => 88,
-        };
-        // 实测：首次下叫巡目 ≤8 的占 48.5%，门清到中后盘同样随时可能听牌
-        tp += (dcount as i32 * 4).min(46);
-        if stage >= 0.75 {
-            tp += 8;
+        let m = (meld_count as usize).min(4);
+        let mut tp = TING_BASE[m] + (dcount as i32 * TING_STEP[m]) / 10;
+        if crate::phase::Stage::of_progress((stage * 100.0).round() as u8) == crate::phase::Stage::Late
+        {
+            tp += TING_LATE_BONUS;
         }
-        tp.clamp(0, 94) as u8
+        tp.clamp(0, TING_CAP) as u8
     };
     let tenpai_label = if p.declared_ting {
         "已报听"
@@ -689,6 +711,8 @@ fn read_opponent(
         has_pass: p.has_pass,
         declared_ting: p.declared_ting,
         meld_count: meld_count as u8,
+        pressure: crate::phase::seat_pressure(viewer, seat),
+        stage_label: crate::phase::Stage::of_wall(state.wall_remaining()).label(),
         discards,
         conditional_pct: vec![0; KIND_COUNT],
         deal_in_pct: vec![0; KIND_COUNT],
@@ -825,10 +849,11 @@ pub fn memory_focus(read: &TableRead) -> MemoryFocus {
     }
 
     // 5) 后盘兜底：没有任何硬信号时，也要给一条可执行的防守动作，避免用户以为无事可做
-    if items.is_empty() && read.stage >= 55 {
+    if items.is_empty() && crate::phase::Stage::of_progress(read.stage) == crate::phase::Stage::Late
+    {
         items.push(MemoryItem {
             kind: "genbutsu",
-            title: "已进入后盘：只打现物".to_string(),
+            title: "已进入末盘（牌墙 ≤ 18 张）：只打现物".to_string(),
             detail: "牌墙所剩不多，三家都可能是听牌状态；优先打各家牌河里出现过的牌，别送中张生张。"
                 .to_string(),
             tiles: Vec::new(),
@@ -841,11 +866,13 @@ pub fn memory_focus(read: &TableRead) -> MemoryFocus {
     items.truncate(4);
 
     let summary = if items.is_empty() {
-        if read.stage < 35 {
+        if read.stage_label == "开局" {
             "开局阶段：三家都没露牌，现在没有必须记的危险，专注把自己的牌做到最快向听。".to_string()
         } else {
-            "中盘：暂时没有明显威胁，按自己节奏推进；顺手留意各家牌河里几乎没出现的花色。"
-                .to_string()
+            format!(
+                "{}：暂时没有明显威胁，按自己节奏推进；顺手留意各家牌河里几乎没出现的花色。",
+                read.stage_label
+            )
         }
     } else {
         let mut hints: Vec<&str> = Vec::new();
@@ -903,7 +930,8 @@ fn danger_vs_opponent(opp: &OpponentRead, tile: Tile, stage: f32) -> (f32, Vec<S
     let mut score = base * 0.55 + tension * 0.65;
     let mut reasons = Vec::new();
     if discarded_by_them {
-        score *= 0.22;
+        // 捉鸡无振听：对手自己丢过的牌照样能和，现物只是统计上更安全（见 GENBUTSU_DISCOUNT 注释）
+        score *= GENBUTSU_DISCOUNT;
         reasons.push(format!("{}已打过此牌（熟张，相对安全）", opp.name));
     } else {
         // 清一色具体花色命中
@@ -931,8 +959,8 @@ fn danger_vs_opponent(opp: &OpponentRead, tile: Tile, stage: f32) -> (f32, Vec<S
         if reasons.is_empty() && opp.tenpai_score >= 30 {
             reasons.push(format!("{}仍可能做常规型，{}子为生张", opp.name, suit_txt));
         }
-        // 听牌概率与巡目缩放
-        score *= 0.55 + 0.6 * (opp.tenpai_score as f32 / 100.0);
+        // 听牌概率与巡目缩放；再乘座位压力（点炮给下家代价最高，现物不打折）
+        score *= (0.55 + 0.6 * (opp.tenpai_score as f32 / 100.0)) * opp.pressure;
     }
     let mut stage_factor = 0.55 + 0.55 * stage;
     if opp.tenpai_score >= 85 {

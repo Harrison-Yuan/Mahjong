@@ -15,6 +15,11 @@ export interface TableHighlightState {
   loading: boolean
 }
 
+/** 双指最大放大倍率：牌面纹理 640×896，放大到 2.6× 仍有约 1.3× 余量，再大就要吃纹理分辨率了 */
+const ZOOM_MAX = 2.6
+/** 推近后的最近相机距离，防止贴到桌面上 */
+const MIN_DIST = 7.5
+
 export class MahjongTableScene {
   private renderer: THREE.WebGLRenderer
   private scene: THREE.Scene
@@ -30,6 +35,22 @@ export class MahjongTableScene {
   private isMobile = false
   private lastTime = 0
   private downPoint: { x: number; y: number } | null = null
+  /** 单指拖动＝平移牌桌，双指捏合＝缩放：相机按几何拉近后重新渲染，不做位图放大（放大也不会糊） */
+  private pointers = new Map<number, { x: number; y: number }>()
+  private pinchBase = 0
+  private pinchMid = { x: 0, y: 0 }
+  private pinchZoom = 1
+  private pinchPan = { x: 0, y: 0 }
+  private gesturing = false
+  /** 单指拖动牌桌：起点、起始平移量、是否已进入拖动状态 */
+  private dragStart: { x: number; y: number } | null = null
+  private dragPan = { x: 0, y: 0 }
+  private dragging = false
+  private lastTapAt = 0
+  private lastTap: { x: number; y: number } | null = null
+  private zoom = 1
+  private panPx = { x: 0, y: 0 }
+  onZoomChange?: (zoom: number) => void
   private envRT: THREE.WebGLRenderTarget
   private assets: TableAssets
   private rows = new Map<number, HandRow>()
@@ -66,7 +87,7 @@ export class MahjongTableScene {
     canvas.style.display = 'block'
     canvas.style.width = '100%'
     canvas.style.height = '100%'
-    canvas.style.touchAction = 'manipulation'
+    canvas.style.touchAction = this.isMobile ? 'none' : 'manipulation'
     canvas.setAttribute('aria-hidden', 'true')
     container.appendChild(canvas)
 
@@ -85,9 +106,17 @@ export class MahjongTableScene {
 
     this.assets = new TableAssets(this.renderer)
     this.buildStaticScene()
-    this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown)
-    this.renderer.domElement.addEventListener('pointerup', this.onPointerUp)
-    this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglLost)
+    const canvasEl = this.renderer.domElement
+    canvasEl.addEventListener('pointerdown', this.onPointerDown)
+    canvasEl.addEventListener('pointermove', this.onPointerMove)
+    canvasEl.addEventListener('pointerup', this.onPointerUp)
+    canvasEl.addEventListener('pointercancel', this.onPointerCancel)
+    // 触控板双指捏合在桌面浏览器里是 ctrl + wheel，接管后自己缩放
+    canvasEl.addEventListener('wheel', this.onWheel, { passive: false })
+    // iOS WKWebView 的独立缩放手势
+    canvasEl.addEventListener('gesturestart', this.onGesture)
+    canvasEl.addEventListener('gesturechange', this.onGesture)
+    canvasEl.addEventListener('webglcontextlost', this.onWebglLost)
     this.resizeObserver = new ResizeObserver(() => this.resize())
     this.resizeObserver.observe(container)
     this.resize()
@@ -222,10 +251,78 @@ export class MahjongTableScene {
   }
 
   private onPointerDown = (e: PointerEvent) => {
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (this.pointers.size === 2) {
+      const [a, b] = [...this.pointers.values()]
+      this.pinchBase = Math.hypot(a.x - b.x, a.y - b.y) || 1
+      this.pinchMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+      this.pinchZoom = this.zoom
+      this.pinchPan = { ...this.panPx }
+      this.gesturing = true
+      this.dragStart = null
+      this.dragging = false
+      this.downPoint = null
+      return
+    }
+    if (this.pointers.size === 1) {
+      this.dragStart = { x: e.clientX, y: e.clientY }
+      this.dragPan = { ...this.panPx }
+      this.dragging = false
+    }
     this.downPoint = { x: e.clientX, y: e.clientY }
   }
 
+  /** 单指拖动＝平移牌桌（放大后才有效果）；双指＝距离比换算放大倍率、中点位移换算平移 */
+  private onPointerMove = (e: PointerEvent) => {
+    if (!this.pointers.has(e.pointerId)) return
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (this.pointers.size === 1 && this.dragStart) {
+      const dx = e.clientX - this.dragStart.x
+      const dy = e.clientY - this.dragStart.y
+      if (!this.dragging && Math.hypot(dx, dy) < 10) return
+      this.dragging = true
+      this.setZoom(this.zoom, { x: this.dragPan.x + dx, y: this.dragPan.y + dy })
+      return
+    }
+    if (this.pointers.size < 2 || !this.pinchBase) return
+    const pts = [...this.pointers.values()]
+    const a = pts[0]
+    const b = pts[1]
+    const span = Math.hypot(a.x - b.x, a.y - b.y)
+    if (span < 10) return
+    this.gesturing = true
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    this.setZoom(this.pinchZoom * (span / this.pinchBase), {
+      x: this.pinchPan.x + (mid.x - this.pinchMid.x),
+      y: this.pinchPan.y + (mid.y - this.pinchMid.y),
+    })
+  }
+
+  private onPointerCancel = (e: PointerEvent) => {
+    this.pointers.delete(e.pointerId)
+    if (this.pointers.size < 2) this.pinchBase = 0
+    if (!this.pointers.size) {
+      this.gesturing = false
+      this.dragStart = null
+      this.dragging = false
+    }
+  }
+
   private onPointerUp = (e: PointerEvent) => {
+    const multi = this.pointers.size > 1 || this.gesturing
+    this.pointers.delete(e.pointerId)
+    if (this.pointers.size < 2) this.pinchBase = 0
+    if (!this.pointers.size) {
+      this.gesturing = false
+      this.dragStart = null
+    }
+    const wasDrag = this.dragging
+    if (!this.pointers.size) this.dragging = false
+    // 双指手势或单指拖动结束时不误判成点牌
+    if (multi || wasDrag) {
+      this.downPoint = null
+      return
+    }
     if (this.highlights.loading) return
     if (this.downPoint) {
       const dx = e.clientX - this.downPoint.x
@@ -242,11 +339,58 @@ export class MahjongTableScene {
     for (const row of this.rows.values()) targets.push(...row.selectableTargets())
     const hits = targets.length ? this.raycaster.intersectObjects(targets, false) : []
     if (!hits.length) {
+      // 放大状态下双击空桌布 = 回到默认取景
+      const now = performance.now()
+      const nearLast =
+        !!this.lastTap && Math.hypot(e.clientX - this.lastTap.x, e.clientY - this.lastTap.y) < 28
+      if (now - this.lastTapAt < 320 && nearLast && this.zoom > 1) {
+        this.lastTapAt = 0
+        this.lastTap = null
+        this.setZoom(1)
+        return
+      }
+      this.lastTapAt = now
+      this.lastTap = { x: e.clientX, y: e.clientY }
       this.onDeselect?.()
       return
     }
     const rec = hits[0].object.userData.handRecord as { kindIndex: number | null } | undefined
     if (rec && rec.kindIndex !== null) this.onPick(rec.kindIndex)
+  }
+
+  /** 触控板双指捏合（ctrl + wheel）：同样走相机缩放 */
+  private onWheel = (e: WheelEvent) => {
+    if (!e.ctrlKey) return
+    e.preventDefault()
+    this.setZoom(this.zoom * (1 - e.deltaY * 0.01))
+  }
+
+  private onGesture = (e: Event) => {
+    e.preventDefault()
+  }
+
+  /** 放大倍率 1~ZOOM_MAX；回到 1 倍时顺手把平移归位 */
+  setZoom(next: number, pan?: { x: number; y: number }) {
+    const z = Math.min(ZOOM_MAX, Math.max(1, next))
+    let px = this.panPx.x
+    let py = this.panPx.y
+    if (pan) {
+      // 允许拖动的范围随放大倍率打开，没放大时不许把牌桌拖出画面
+      const limit = (z - 1) * 0.62
+      px = THREE.MathUtils.clamp(pan.x, -this.container.clientWidth * limit, this.container.clientWidth * limit)
+      py = THREE.MathUtils.clamp(pan.y, -this.container.clientHeight * limit, this.container.clientHeight * limit)
+    }
+    if (z === 1) {
+      px = 0
+      py = 0
+    }
+    const moved = Math.abs(z - this.zoom) > 0.002 || px !== this.panPx.x || py !== this.panPx.y
+    this.zoom = z
+    this.panPx = { x: px, y: py }
+    if (!moved) return
+    this.fitCamera(this.camera.aspect)
+    this.onZoomChange?.(z)
+    this.requestRender()
   }
 
   private onWebglLost = (e: Event) => {
@@ -332,8 +476,24 @@ export class MahjongTableScene {
       const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion)
       target.addScaledVector(camUp, midY * visHalf * 0.9)
     }
+    // 放大＝沿视线把相机推近重新取景：牌是按原生分辨率重画的，不是位图拉伸
+    dist = Math.max(MIN_DIST, dist / this.zoom)
     cam.position.copy(target).addScaledVector(dir, dist)
     cam.lookAt(target)
+    if (this.panPx.x || this.panPx.y) {
+      const h = this.container.clientHeight || 1
+      const worldPerPx =
+        (2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / h
+      const right = new THREE.Vector3(1, 0, 0)
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion)
+      // 牌桌跟着手指走：手指往右上，相机就朝左下平移
+      const shift = new THREE.Vector3()
+        .addScaledVector(right, -this.panPx.x * worldPerPx)
+        .addScaledVector(up, this.panPx.y * worldPerPx)
+      cam.position.add(shift)
+      target.add(shift)
+      cam.lookAt(target)
+    }
     cam.updateMatrixWorld()
   }
 
@@ -344,7 +504,12 @@ export class MahjongTableScene {
     this.resizeObserver.disconnect()
     const canvas = this.renderer.domElement
     canvas.removeEventListener('pointerdown', this.onPointerDown)
+    canvas.removeEventListener('pointermove', this.onPointerMove)
     canvas.removeEventListener('pointerup', this.onPointerUp)
+    canvas.removeEventListener('pointercancel', this.onPointerCancel)
+    canvas.removeEventListener('wheel', this.onWheel)
+    canvas.removeEventListener('gesturestart', this.onGesture)
+    canvas.removeEventListener('gesturechange', this.onGesture)
     canvas.removeEventListener('webglcontextlost', this.onWebglLost)
     for (const row of this.rows.values()) row.dispose()
     for (const pile of this.piles.values()) pile.dispose()

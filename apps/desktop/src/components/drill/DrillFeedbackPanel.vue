@@ -8,6 +8,8 @@ const props = defineProps<{
   feedback: DrillFeedbackView
   question: DrillQuestionView
   loading: boolean
+  /** 本题作答的牌种索引：防守题用它标出「你选的」那一张 */
+  lastAnswer?: number | null
 }>()
 
 const emit = defineEmits<{ (e: 'next'): void }>()
@@ -21,6 +23,7 @@ const ukeireFeedback = computed(() => props.feedback.ukeire)
 const waitsFeedback = computed(() => props.feedback.waits)
 const fanFeedback = computed(() => props.feedback.fan)
 const readFeedback = computed(() => props.feedback.read)
+const defenseFeedback = computed(() => props.feedback.defense)
 
 const isCorrect = computed(
   () =>
@@ -31,7 +34,8 @@ const isCorrect = computed(
       ukeireFeedback.value?.correct ||
       waitsFeedback.value?.correct ||
       fanFeedback.value?.correct ||
-      readFeedback.value?.correct
+      readFeedback.value?.correct ||
+      defenseFeedback.value?.correct
     ),
 )
 
@@ -69,6 +73,9 @@ const feedbackTitle = computed(() => {
     const reveal = readFeedback.value.reveals[readFeedback.value.answerIndex]
     return `· 答案：${reveal?.name ?? ''}`
   }
+  if (defenseFeedback.value) {
+    return `· 答案：打 ${defenseFeedback.value.answerTile.label}`
+  }
   return ''
 })
 
@@ -81,8 +88,26 @@ const feedbackMessage = computed(
     waitsFeedback.value?.message ||
     fanFeedback.value?.message ||
     readFeedback.value?.message ||
+    defenseFeedback.value?.message ||
     '',
 )
+
+/** 防守题：答案依据（引擎没给理由时，答案牌就是各家的现物） */
+const defenseReasons = computed(() => {
+  const fb = defenseFeedback.value
+  if (!fb) return ''
+  return fb.answerReasons.join('；') || '答案牌是各家牌河里的现物'
+})
+
+const DEFENSE_SEATS = ['下家', '对家', '上家']
+
+/** 危险度上色分档：≥75 危险 / ≥50 偏危险 / ≥30 中等 / 其余安全 */
+function dangerClass(danger: number): string {
+  if (danger >= 75) return 'danger--high'
+  if (danger >= 50) return 'danger--mid'
+  if (danger >= 30) return 'danger--low'
+  return 'danger--safe'
+}
 
 const fanKindLabel = computed(() => (fanFeedback.value && props.question.selfDraw ? '自摸' : '点胡'))
 
@@ -119,6 +144,9 @@ const discardTrace = computed(() => {
   return `打 ${names} 最划算：仍是 ${fb.bestShanten} 向听，能摸的牌还有 ${bestUkeire} 张`
 })
 
+/** 多搭取舍题：进张打平，判据要下钻到分块质量 */
+const isMultiDiscard = computed(() => discardFeedback.value?.pattern === '多搭取舍')
+
 const gateBadge = computed(() => {
   const fb = fanFeedback.value
   if (!fb) return { text: '', ok: false }
@@ -150,9 +178,24 @@ onMounted(() => {
     <!-- 弃牌候选表 -->
     <div v-if="discardFeedback" class="candidates">
       <p class="method-note">
-        <b>怎么选</b>：逐张试打，打完变慢的直接淘汰 → 剩下的一样快时比能摸的牌谁更多 →
-        还并列就留两面和连形。本题 {{ discardTrace }}。
+        <b>怎么选</b>：<template v-if="isMultiDiscard">搭子过剩时向听和进张都看不出差别，得先把牌拆成块——
+        胡牌只要 4 面子 + 1 将共 5 块，多出来的那块就是富余块，先打它涉及的牌；
+        两块一样差时比谁的重叠等张更多、谁还留着两头等的弹性。本题 {{ discardTrace }}。</template
+        ><template v-else>逐张试打，打完变慢的直接淘汰 → 剩下的一样快时比能摸的牌谁更多 →
+        还并列就留两面和连形。本题 {{ discardTrace }}。</template>
       </p>
+      <div v-if="isMultiDiscard && discardFeedback.blockPlan.length" class="block-plan">
+        <span class="block-plan-title">题面分块（前 5 块计入向听）</span>
+        <ol class="block-plan-list">
+          <li
+            v-for="(line, li) in discardFeedback.blockPlan"
+            :key="`plan-${li}`"
+            :class="{ 'block-plan--surplus': line.startsWith('富余'), 'block-plan--verdict': line.includes('比五搭子多') }"
+          >
+            {{ line }}
+          </li>
+        </ol>
+      </div>
       <div class="candidate-head-row">
         <span>最优弃牌</span>
         <span class="best-chips">
@@ -164,7 +207,9 @@ onMounted(() => {
       </div>
       <div class="fold">
         <input id="fold-discard" class="fold-toggle" type="checkbox" />
-        <label class="fold-head" for="fold-discard">逐张对比：打完向听 · 进张 · 复合形</label>
+        <label class="fold-head" for="fold-discard">
+          逐张对比：打完向听 · 进张<template v-if="isMultiDiscard"> · 五块质量 · 富余 · 重叠</template> · 复合形
+        </label>
         <div class="fold-body">
           <div v-if="discardFeedback.shapeNotes.length" class="shape-notes">
             <span class="shape-notes-title">手上的复合形（别拆中间张）</span>
@@ -177,6 +222,9 @@ onMounted(() => {
                   <th>弃牌</th>
                   <th>打后</th>
                   <th>有效牌剩余</th>
+                  <th v-if="isMultiDiscard">五块质量</th>
+                  <th v-if="isMultiDiscard">富余块</th>
+                  <th v-if="isMultiDiscard">重叠等张</th>
                   <th></th>
                 </tr>
               </thead>
@@ -197,7 +245,11 @@ onMounted(() => {
                   </td>
                   <td>{{ shantenLabel(c.shantenAfter) }}</td>
                   <td class="num">{{ c.ukeireTotal }} 张</td>
+                  <td v-if="isMultiDiscard" class="num">{{ c.quality }}</td>
+                  <td v-if="isMultiDiscard" class="num">{{ c.reserve || '—' }}</td>
+                  <td v-if="isMultiDiscard" class="num">{{ c.overlap }}</td>
                   <td>
+
                     <span v-if="c.isBest" class="tag tag--gold">推荐</span>
                     <span
                       v-if="c.tile.index === discardFeedback.chosen.tile.index"
@@ -395,6 +447,81 @@ onMounted(() => {
           </span>
         </div>
         <p v-if="r.notes.length" class="route-note">{{ r.notes.join('；') }}</p>
+      </div>
+    </div>
+
+    <!-- 防守与收手：逐张危险度对比 + 答案依据 + 三家真实暗手 -->
+    <div v-if="defenseFeedback" class="candidates">
+      <p class="method-note">
+        <b>答案依据</b>：{{ defenseReasons }}
+      </p>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>弃牌</th>
+              <th>打后向听</th>
+              <th>有效牌</th>
+              <th>危险度</th>
+              <th>分家放铳率</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="c in defenseFeedback.candidates"
+              :key="c.tile.index"
+              :class="{ 'row--best': c.isBest, 'row--chosen': c.tile.index === lastAnswer }"
+            >
+              <td>
+                <span class="tile-cell">
+                  <TileFace :index="c.tile.index" :suit="c.tile.suit" :rank="c.tile.rank" size="xs" />
+                  {{ c.tile.label }}
+                </span>
+              </td>
+              <td>{{ shantenLabel(c.shantenAfter) }}</td>
+              <td class="num">{{ c.ukeireTotal }} 张</td>
+              <td>
+                <span class="tag" :class="dangerClass(c.danger)">{{ c.danger }} · {{ c.dangerLabel }}</span>
+              </td>
+              <td>
+                <span v-for="(p, si) in c.perSeat" :key="si" class="seat-cell">
+                  {{ DEFENSE_SEATS[si] }} {{ p }}%
+                  <span v-if="c.genbutsu[si]" class="tag tag--green">现物</span>
+                </span>
+              </td>
+              <td>
+                <span v-if="c.isBest" class="tag tag--gold">推荐</span>
+                <span v-if="c.tile.index === lastAnswer" class="tag tag--green">你选的</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="read-reveals">
+        <div
+          v-for="(r, ri) in defenseFeedback.reveals"
+          :key="`d-reveal-${ri}`"
+          class="read-reveal"
+          :class="{ 'read-reveal--best': r.shanten === 0 }"
+        >
+          <div class="read-opp-head">
+            <b>{{ r.name }}</b>
+            <span class="tag" :class="{ 'tag--gold': r.shanten === 0 }">
+              {{ revealShantenLabel(r.shanten) }}
+            </span>
+          </div>
+          <div class="decomp-groups">
+            <TileFace
+              v-for="(t, ti) in r.hand"
+              :key="ti"
+              :index="t.index"
+              :suit="t.suit"
+              :rank="t.rank"
+              size="xs"
+            />
+          </div>
+        </div>
       </div>
     </div>
 

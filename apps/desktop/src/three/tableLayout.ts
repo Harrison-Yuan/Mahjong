@@ -18,8 +18,9 @@ export const DISCARD_ROW_GAP = 0.88
 /** 手牌 / 副露 / 牌河相对座位圆心的局部 z 位置 */
 export const HAND_Z = 0.55
 export const MELD_Z = -0.95
-export const MELD_STEP = 0.68
 export const MELD_SCALE = FLAT_SCALE * 0.96
+/** 副露平铺间距＝一张牌的宽度：碰杠的牌紧挨成一组，中间不留缝 */
+export const MELD_STEP = TILE_W * MELD_SCALE
 export const DISCARD_Z0 = 1.98
 
 /** 四家座位朝向：本地 +Z 指向该玩家（牌面朝向玩家自己） */

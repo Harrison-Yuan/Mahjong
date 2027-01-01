@@ -32,6 +32,21 @@ const emit = defineEmits<{
 const readsSorted = computed(() =>
   [...(props.tableRead?.opponents ?? [])].sort((a, b) => b.tenpaiScore - a.tenpaiScore),
 )
+
+const stageLabel = computed(() => props.tableRead?.stageLabel ?? '')
+const stageFocus = computed(() => props.tableRead?.stageFocus ?? '')
+/** 折叠头是手机上唯一可见的读牌标题，阶段直接写在里面 */
+const readFoldHead = computed(
+  () =>
+    `读牌：谁在听牌 · 该防哪色（${stageLabel.value ? `${stageLabel.value} · ` : ''}巡目进度 ${
+      props.tableRead?.stage ?? 0
+    }%）`,
+)
+
+/** 座位权重文案：下家 1.15 / 对家 1.0 / 上家 0.9 */
+function pressureTitle(pressure: number): string {
+  return `座位权重 ×${pressure.toFixed(2)}：放铳给这家的代价系数（下家紧接着摸你下一张，权重最高）`
+}
 </script>
 
 <template>
@@ -314,17 +329,19 @@ const readsSorted = computed(() =>
       :class="{ 'pane--active': coachTab === 'read' }"
     >
       <input id="fold-reads" class="fold-toggle" type="checkbox" />
-      <label class="fold-head" for="fold-reads">读牌：谁在听牌 · 该防哪色（巡目进度 {{ tableRead.stage }}%）</label>
+      <label class="fold-head" for="fold-reads">{{ readFoldHead }}</label>
       <header class="reads-head">
         <div>
           <p class="eyebrow">牌桌读牌 · 依据公开牌面推断</p>
           <h2 class="reads-title">对手可能在做什么</h2>
         </div>
         <div class="stage-meter" :title="`巡目进度 ${tableRead.stage}%，越高风险越需要防`">
+          <span v-if="stageLabel" class="stage-badge" :title="stageFocus">{{ stageLabel }}</span>
           <span class="stage-label muted">巡目进度 {{ tableRead.stage }}%</span>
           <span class="stage-track"><span class="stage-fill" :style="{ width: barWidth(tableRead.stage) }"></span></span>
         </div>
       </header>
+      <p v-if="stageFocus" class="stage-focus muted">{{ stageLabel }}重点：{{ stageFocus }}</p>
       <div class="fold-body">
         <div class="reads-grid">
           <article
@@ -351,6 +368,9 @@ const readsSorted = computed(() =>
               <span v-if="r.hasPass" class="tag tag--green">有豆可点胡</span>
               <span v-if="r.meldCount" class="tag">副露 {{ r.meldCount }} 组</span>
               <span class="tag">{{ suitLabel(r) }}</span>
+              <span class="tag tag--weight" :title="pressureTitle(r.pressure)">
+                权重 ×{{ r.pressure.toFixed(2) }}
+              </span>
             </div>
             <ul v-if="r.routes.length" class="read-routes">
               <li v-for="rt in r.routes" :key="rt.routeId">

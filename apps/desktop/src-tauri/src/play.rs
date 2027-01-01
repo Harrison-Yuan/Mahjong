@@ -196,6 +196,8 @@ pub struct CoachOpponentReadView {
     pub has_pass: bool,
     pub declared_ting: bool,
     pub meld_count: u8,
+    /// 座位防守权重：下家 1.15 / 对家 1.0 / 上家 0.9（点炮给下家代价最高）
+    pub pressure: f32,
     /// 约束采样：该对手已听牌时，打各牌种被其和牌的条件概率 0..=100（按牌种索引）
     pub conditional_pct: Vec<u8>,
     /// 约束采样：综合放铳概率（听牌概率 × 条件概率）0..=100（按牌种索引）
@@ -208,6 +210,10 @@ pub struct CoachOpponentReadView {
 #[serde(rename_all = "camelCase")]
 pub struct TableReadView {
     pub stage: u8,
+    /// 牌局阶段：开局 / 中盘 / 末盘
+    pub stage_label: String,
+    /// 该阶段的注意力重点（教练按阶段解释用）
+    pub stage_focus: String,
     pub opponents: Vec<CoachOpponentReadView>,
     pub memory: Vec<MemoryItemView>,
     pub memory_summary: String,
@@ -303,6 +309,7 @@ fn opponent_read_view(r: &mahjong_core::read::OpponentRead) -> CoachOpponentRead
         has_pass: r.has_pass,
         declared_ting: r.declared_ting,
         meld_count: r.meld_count,
+        pressure: r.pressure,
         conditional_pct: r.conditional_pct.clone(),
         deal_in_pct: r.deal_in_pct.clone(),
         samples_used: r.samples_used,
@@ -778,6 +785,8 @@ pub fn get_play_read(state: State<'_, PlayState>) -> Option<TableReadView> {
     let mem = mahjong_core::read::memory_focus(&read);
     Some(TableReadView {
         stage: read.stage,
+        stage_label: read.stage_label.to_string(),
+        stage_focus: read.stage_focus.to_string(),
         opponents: read.opponents.iter().map(opponent_read_view).collect(),
         memory: mem.items.iter().map(memory_item_view).collect(),
         memory_summary: mem.summary,

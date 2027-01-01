@@ -13,6 +13,12 @@ export interface ModeStats {
 export interface WrongItem {
   kind: DrillKindKey
   seed: number
+  /**
+   * 出题时的强度档（1..7）。同 seed 同强度才是同一题，所以错题本沿用登记时的档位——
+   * 复习的是当初答错的那道原题，而不是同一个 seed 换难度后的另一副牌。
+   * 缺省按 4 处理：那是段位联动之前所有题目共用的默认档。
+   */
+  level?: number
   /** 已连续答对次数：0→1 天后、1→3 天后、2→7 天后复习，3 次答对毕业 */
   stage: number
   /** 下次复习时间（毫秒时间戳） */
@@ -120,13 +126,14 @@ export function useDrillProgress(kinds: readonly DrillKindKey[]) {
   /**
    * 记录一次作答。
    * - 复习模式：`reviewItem` 为当前错题，答对按 1/3/7 天晋级，3 次毕业；答错重置回 1 天
-   * - 普通模式：答错按 `kind + seed` 入错题本，1 天后复习
+   * - 普通模式：答错按 `kind + seed` 入错题本，1 天后复习（连同强度档 `level`，保证能复现原题）
    */
   function recordAnswer(
     kind: DrillKindKey,
     correct: boolean,
     seed: number | null,
     reviewItem: WrongItem | null,
+    level = 4,
   ) {
     const now = Date.now()
     const s = stats[kind]
@@ -170,6 +177,7 @@ export function useDrillProgress(kinds: readonly DrillKindKey[]) {
         wrongBook.value.push({
           kind,
           seed,
+          level,
           stage: 0,
           dueAt: now + REVIEW_DELAY_DAYS[0] * DAY_MS,
           wrongCount: 1,

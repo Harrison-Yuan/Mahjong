@@ -172,6 +172,18 @@ export interface ReplayStatsView {
   avgWinFan: number
   bestNet: number
   worstNet: number
+  /** 本人出牌总手数（放铳率的分母） */
+  myDiscards: number
+  /** 放铳率 = 放铳次数 / 本人出牌手数 × 100 */
+  dealInRatePct: number
+  /** 本人报听过的局数 */
+  tingGames: number
+  tingRatePct: number
+  /** 本人杠的总次数（暗杠 / 明杠 / 补杠） */
+  gangs: number
+  gangPerGame: number
+  /** 本人碰的总次数 */
+  pengs: number
 }
 
 /** 取当前已结束对局的牌谱（未结算时为 null） */
@@ -236,6 +248,8 @@ export interface CoachOpponentReadView {
   hasPass: boolean
   declaredTing: boolean
   meldCount: number
+  /** 座位防守权重：下家 1.15 / 对家 1.0 / 上家 0.9（点炮给下家代价最高） */
+  pressure: number
   /** 约束采样：该对手已听牌时打各牌种被其和的条件概率 0..=100（按牌种索引） */
   conditionalPct: number[]
   /** 约束采样：综合放铳概率 0..=100（按牌种索引） */
@@ -276,6 +290,10 @@ export interface MemoryItemView {
 
 export interface TableReadView {
   stage: number
+  /** 牌局阶段：开局 / 中盘 / 末盘 */
+  stageLabel: string
+  /** 该阶段的一句话重点（教练解释用） */
+  stageFocus: string
   opponents: CoachOpponentReadView[]
   memory: MemoryItemView[]
   memorySummary: string

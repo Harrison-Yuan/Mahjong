@@ -1,51 +1,76 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import AppKeysModal from './components/AppKeysModal.vue'
 import DrillView from './components/DrillView.vue'
 import LearnView from './components/LearnView.vue'
 import PlayView from './components/PlayView.vue'
+import RankView from './components/RankView.vue'
 import ReplayView from './components/ReplayView.vue'
 import type { DrillKindKey } from './api'
+import { useDrillProgress } from './composables/useDrillProgress'
+import { RANK_DRILL_KINDS, rankShortName, useRank } from './composables/useRank'
 
-type Mode = 'learn' | 'drill' | 'play' | 'replay'
+type Mode = 'learn' | 'drill' | 'play' | 'replay' | 'rank'
 
-const MODES: Mode[] = ['learn', 'drill', 'play', 'replay']
+const MODES: Mode[] = ['learn', 'drill', 'play', 'replay', 'rank']
 const MODE_NAMES: Record<Mode, string> = {
   learn: '系统教学',
   drill: '专项练习',
   play: '对局演练',
   replay: '复盘与统计',
+  rank: '成长天梯',
 }
 const MODE_SHORT: Record<Mode, string> = {
   learn: '教学',
   drill: '练习',
   play: '对局',
   replay: '复盘',
+  rank: '天梯',
 }
+const MODE_KEYS = ['1', '2', '3', '4', '5']
 
 const mode = ref<Mode>('learn')
 const showKeys = ref(false)
 const drillKind = ref<DrillKindKey>('shanten')
+
+/** 顶栏段位 chip：做题记录由练习页自己那份实例写入，换页时重建一份读最新 */
+const progress = shallowRef(useDrillProgress(RANK_DRILL_KINDS))
+const rank = useRank({
+  stats: () => progress.value.stats,
+  isMastered: (k) => progress.value.isMastered(k),
+})
+const chipName = computed(() => rankShortName(rank.rank.value.name))
+const chipPct = computed(() => Math.round(rank.metRatio.value * 100))
+const chipTitle = computed(
+  () => `当前段位：${rank.rank.value.name}\n距下一级达成 ${chipPct.value}%｜点击看完整天梯`,
+)
 
 function openDrill(kind: DrillKindKey = 'shanten') {
   drillKind.value = kind
   mode.value = 'drill'
 }
 
+watch(mode, () => {
+  progress.value = useDrillProgress(RANK_DRILL_KINDS)
+  // 牌谱集合没变化时只会重算判据，不会再发一次 IPC
+  void rank.refresh()
+})
+
 onMounted(() => {
   window.addEventListener('keydown', onGlobalKey)
+  void rank.refresh()
 })
 
 onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey))
 
-// 桌面端全局键位：Alt+1..4 切模式、? 看快捷键、当前模式内的动作键由各自的视图组件处理
+// 桌面端全局键位：Alt+1..5 切模式、? 看快捷键、当前模式内的动作键由各自的视图组件处理
 function onGlobalKey(e: KeyboardEvent) {
   if (e.metaKey || e.ctrlKey) return
   const t = e.target as HTMLElement | null
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
 
   if (e.altKey) {
-    const idx = ['1', '2', '3', '4'].indexOf(e.key)
+    const idx = MODE_KEYS.indexOf(e.key)
     if (idx >= 0) {
       e.preventDefault()
       mode.value = MODES[idx]
@@ -74,6 +99,15 @@ function onGlobalKey(e: KeyboardEvent) {
         </div>
       </div>
       <div class="actions">
+        <button
+          type="button"
+          class="rank-chip"
+          :title="chipTitle"
+          @click="mode = 'rank'"
+        >
+          <span class="rank-chip-name">{{ chipName }}</span>
+          <span class="rank-chip-pct">{{ chipPct }}%</span>
+        </button>
         <nav class="mode-tabs" aria-label="模式切换">
           <button
             v-for="(m, i) in MODES"
@@ -106,18 +140,21 @@ function onGlobalKey(e: KeyboardEvent) {
         <LearnView @practice="openDrill" />
       </template>
       <template v-else-if="mode === 'drill'">
-        <DrillView :initial-kind="drillKind" />
+        <DrillView :initial-kind="drillKind" @goto="mode = $event" />
       </template>
       <template v-else-if="mode === 'play'">
         <PlayView />
       </template>
-      <template v-else>
+      <template v-else-if="mode === 'replay'">
         <ReplayView />
+      </template>
+      <template v-else>
+        <RankView @goto="openDrill" />
       </template>
     </main>
 
     <footer class="foot">
-      <span>M2 · 系统教学 / 专项练习 / 对局演练（含单局分析） / 复盘统计（捉鸡完整规则与结算）</span>
+      <span>M2 · 系统教学 / 专项练习 / 对局演练（含单局分析） / 复盘统计 / 成长天梯（段位判据全在本机）</span>
       <span class="dot">·</span>
       <span>引擎 mahjong-core（Rust）</span>
       <span class="dot">·</span>
@@ -220,6 +257,45 @@ function onGlobalKey(e: KeyboardEvent) {
 .mode-tab--active {
   background: linear-gradient(180deg, #f0d28c, #c99b47);
   color: #2c1d04;
+}
+
+/* 常驻段位 chip：跟着顶栏胶囊风格，窄屏收成小徽章 */
+.rank-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--gold-border);
+  background: var(--gold-bg);
+  color: var(--gold);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.rank-chip:hover {
+  border-color: var(--gold);
+  background: #f3e2c4;
+}
+
+.rank-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rank-chip-pct {
+  flex: none;
+  padding-left: 6px;
+  border-left: 1px solid var(--gold-border);
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
 }
 
 .tab-short {
@@ -396,7 +472,7 @@ kbd {
     bottom: 0;
     z-index: 40;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 2px;
     padding: 6px calc(6px + var(--safe-right)) calc(6px + var(--safe-bottom))
       calc(6px + var(--safe-left));
@@ -412,12 +488,23 @@ kbd {
   .mode-tab {
     padding: 9px 2px;
     border-radius: 8px;
-    font-size: clamp(11px, 3.2vw, 12.5px);
+    font-size: clamp(10.5px, 2.9vw, 12.5px);
     white-space: nowrap;
   }
 
   .mode-tab:active {
     filter: brightness(0.96);
+  }
+
+  .rank-chip {
+    padding: 4px 9px;
+    gap: 5px;
+    font-size: 11.5px;
+    max-width: none;
+  }
+
+  .rank-chip-pct {
+    padding-left: 5px;
   }
 }
 

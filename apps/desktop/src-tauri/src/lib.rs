@@ -352,6 +352,7 @@ pub fn run() {
             play::replay_stats,
             learn::get_curriculum,
             drill::next_drill,
+            drill::drill_profile,
             drill::answer_drill
         ])
         .run(tauri::generate_context!())

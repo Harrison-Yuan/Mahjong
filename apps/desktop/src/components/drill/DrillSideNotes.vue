@@ -110,6 +110,7 @@ const meta = computed(() => DRILL_META.find((m) => m.key === props.kind) ?? DRIL
   color: var(--ink);
   font-size: 12.5px;
   line-height: 1.7;
+  white-space: pre-line;
 }
 
 .formula {

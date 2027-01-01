@@ -395,6 +395,7 @@ usePlayKeyboard({
           <Play3DStage
             v-if="boardReady && use3D"
             :state="state!"
+            :table-read="tableRead"
             :selected-tile="selectedTile"
             :clickable-list="clickableList"
             :recommended-list="recommendedList"

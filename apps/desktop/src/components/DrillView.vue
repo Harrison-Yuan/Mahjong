@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   answerDrill,
+  drillProfile,
   nextDrill,
   type DrillFeedbackView,
   type DrillKindKey,
   type DrillQuestionView,
+  type StrengthProfileView,
 } from '../api'
 import {
   CIRCLED,
@@ -25,10 +27,13 @@ import {
   useDrillProgress,
   type WrongItem,
 } from '../composables/useDrillProgress'
+import { drillLevel } from '../composables/useRank'
 
 const props = withDefaults(defineProps<{ initialKind?: DrillKindKey }>(), {
   initialKind: 'shanten',
 })
+
+const emit = defineEmits<{ (e: 'goto', mode: 'rank'): void }>()
 
 const kind = ref<DrillKindKey>(props.initialKind)
 const question = ref<DrillQuestionView | null>(null)
@@ -53,6 +58,23 @@ const { stats, dueCount, wrongTotal, recentAcc, isMastered } = progress
 
 const masteryWindow = MASTERY_WINDOW
 const masteryPct = MASTERY_PCT
+
+/**
+ * 出题强度：跟着已达成段位走（1..7）。
+ * 复习走错题本里登记的档位，保证复现的是原题而不是同 seed 换难度后的另一副牌。
+ */
+const level = ref<number>(drillLevel.value)
+/** 当前这道题实际用的强度档（recordAnswer 要按它入错题本） */
+const questionLevel = ref<number>(drillLevel.value)
+const profile = ref<StrengthProfileView | null>(null)
+
+async function loadProfile(at: number) {
+  try {
+    profile.value = await drillProfile(at)
+  } catch {
+    profile.value = null
+  }
+}
 
 function randomSeed(): number {
   return Math.floor(Math.random() * 0x7fffffff) + 1
@@ -84,7 +106,7 @@ const accuracy = computed(() =>
 const answered = computed(() => feedback.value !== null)
 const reviewProgress = computed(() => reviewTotal.value - reviewQueue.value.length + 1)
 
-async function fetchQuestion(qkind: DrillKindKey, seed?: number) {
+async function fetchQuestion(qkind: DrillKindKey, seed?: number, at?: number) {
   if (loading.value) return
   loading.value = true
   error.value = null
@@ -92,9 +114,11 @@ async function fetchQuestion(qkind: DrillKindKey, seed?: number) {
   selectedTile.value = null
   waitsSelected.value = []
   lastAnswer.value = null
+  const useLevel = at ?? drillLevel.value
   try {
     currentSeed.value = seed ?? randomSeed()
-    question.value = await nextDrill(qkind, currentSeed.value)
+    questionLevel.value = useLevel
+    question.value = await nextDrill(qkind, currentSeed.value, useLevel)
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -122,10 +146,10 @@ function switchKind(k: DrillKindKey) {
   void loadQuestion(true)
 }
 
-/** 带 seed 重新出错的同一道题（错题复习保证原题复现） */
+/** 带 seed 重新出错的同一道题（错题复习保证原题复现，连强度档一起复原） */
 async function loadReviewItem(item: WrongItem, scroll = false) {
   kind.value = item.kind
-  await fetchQuestion(item.kind, item.seed)
+  await fetchQuestion(item.kind, item.seed, item.level ?? 4)
   if (scroll) scrollToProblem()
 }
 
@@ -188,7 +212,8 @@ function isFeedbackCorrect(fb: DrillFeedbackView): boolean {
     fb.ukeire?.correct ||
     fb.waits?.correct ||
     fb.fan?.correct ||
-    fb.read?.correct
+    fb.read?.correct ||
+    fb.defense?.correct
   )
 }
 
@@ -203,12 +228,17 @@ async function submitAnswer(answer: number) {
     const correct = isFeedbackCorrect(fb)
     if (correct && reviewing.value) reviewCorrect.value += 1
     const reviewItem = reviewing.value && reviewQueue.value.length ? reviewQueue.value[0] : null
-    progress.recordAnswer(kind.value, correct, currentSeed.value, reviewItem)
+    progress.recordAnswer(kind.value, correct, currentSeed.value, reviewItem, questionLevel.value)
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     loading.value = false
   }
+}
+
+/** 点一张手牌即作答的题型：选弃牌与防守题共用同一套交互 */
+function isTilePickKind(k: DrillKindKey): boolean {
+  return k === 'discard' || k === 'defense'
 }
 
 /** 选弃牌：点一张就作答，不再要求二次确认 */
@@ -250,6 +280,7 @@ function optionCount(): number {
   if (answered.value) return 0
   switch (kind.value) {
     case 'discard':
+    case 'defense':
     case 'waits':
       return 0
     case 'route':
@@ -306,11 +337,11 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter') {
     e.preventDefault()
     if (answered.value) nextQuestion()
-    else if (kind.value === 'discard' && selectedTile.value !== null) submitDiscard()
+    else if (isTilePickKind(kind.value) && selectedTile.value !== null) submitDiscard()
     else if (kind.value === 'waits' && waitsSelected.value.length) submitWaits()
     return
   }
-  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && kind.value === 'discard') {
+  if (isTilePickKind(kind.value) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     e.preventDefault()
     moveSelection(e.key === 'ArrowLeft' ? -1 : 1)
   }
@@ -318,10 +349,19 @@ function onKeydown(e: KeyboardEvent) {
 
 onMounted(() => {
   progress.refreshClock()
+  level.value = drillLevel.value
+  void loadProfile(drillLevel.value)
   void loadQuestion()
   window.addEventListener('keydown', onKeydown)
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+
+/** 段位变了（顶栏 chip 与这里要同步）：更新档位说明，下一题起就按新档出 */
+watch(drillLevel, (next) => {
+  if (next === level.value) return
+  level.value = next
+  void loadProfile(next)
+})
 </script>
 
 <template>
@@ -329,9 +369,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     <header class="drill-head">
       <div>
         <p class="eyebrow">专项练习 · 成长路径</p>
-        <h2 class="drill-title">按成长路径练：向听 → 进张 → 切牌 → 听口 → 路线 → 算番 → 读牌</h2>
+        <h2 class="drill-title">
+          按成长路径练：向听 → 进张 → 切牌 → 听口 → 路线 → 算番 → 读牌 → 防守
+        </h2>
         <p class="drill-sub">
-          建议按 ①→⑦ 的顺序练：先看懂手牌结构，再算清进张，然后练切牌与听口，接着学做牌取舍与算番门槛，最后读对手。
+          建议按 ①→⑧ 的顺序练：先看懂手牌结构，再算清进张，然后练切牌与听口，接着学做牌取舍与算番门槛，再读对手，最后练防守与收手。
           每个专项都像向听公式一样给出可照算的步骤（右侧方法栏 / 「方法指导」），每题都有引擎拆解，并标注题型。
         </p>
       </div>
@@ -351,6 +393,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         </button>
       </div>
     </header>
+
+    <!-- 段位联动：这一档到底多出什么、先不碰什么，文案由引擎给出 -->
+    <section class="level-bar" aria-label="当前出题强度">
+      <div class="level-bar-head">
+        <span class="level-chip">难度 第 {{ level }} 档</span>
+        <b>{{ profile?.label || '按段位调节难度' }}</b>
+        <button type="button" class="btn-ghost level-link" @click="emit('goto', 'rank')">
+          看天梯 →
+        </button>
+      </div>
+      <p v-if="profile" class="level-focus">多出这类题：{{ profile.focus }}</p>
+      <p v-if="profile" class="level-skip">先不碰：{{ profile.skip }}</p>
+      <p v-else class="level-skip">出题强度跟随你的段位（见习 → 巅峰 共 7 档），段位升了下一题就换档。</p>
+    </section>
 
     <!-- 当前训练的目的与意义 -->
     <DrillPurposeCard
@@ -416,7 +472,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     <!-- 手机底部操作坞：答题确认 / 下一题永远在拇指区 -->
     <div
       class="drill-dock"
-      :class="{ 'drill-dock--show': answered || kind === 'discard' || kind === 'waits' }"
+      :class="{ 'drill-dock--show': answered || isTilePickKind(kind) || kind === 'waits' }"
     >
       <button
         v-if="answered"

@@ -92,6 +92,28 @@
   transform: translateX(-50%);
 }
 
+/* 放大倍率标签：右下角空桌布带上，点一下回到默认取景 */
+.zoom-tag {
+  position: absolute;
+  z-index: 5;
+  right: 10px;
+  bottom: 10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 214, 148, 0.42);
+  background: rgba(16, 28, 22, 0.66);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  color: #f0d28c;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.zoom-tag:hover {
+  border-color: rgba(244, 214, 148, 0.78);
+}
+
 /* 最新一手：别家刚打的牌、本家刚摸的牌，直接把牌面摊在座位标签里 */
 .hud-latest {
   display: inline-flex;
@@ -140,25 +162,31 @@
   }
 }
 
+/* 桌心信息：实测四家牌河之间的空盘心落在画面 x 44~56% / y 38~48%，
+   原先钉在画面正中（y 50%）又竖着摊开，正好压住本家牌河第一排；
+   现在收成单行、只留牌墙与鸡，落在盘心上 */
 .center-hud {
   position: absolute;
   z-index: 2;
   left: 50%;
-  top: 50%;
+  top: 42%;
   transform: translate(-50%, -50%);
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 3px;
-  max-width: 42%;
-  padding: 7px 10px;
-  border-radius: 12px;
-  background: rgba(18, 30, 24, 0.58);
+  justify-content: center;
+  gap: 2px 8px;
+  max-width: 24%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(18, 30, 24, 0.66);
   border: 1px solid rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   color: #f3ecd9;
   text-align: center;
+  white-space: nowrap;
   pointer-events: none;
 }
 
@@ -170,24 +198,19 @@
 
 .center-hud .wall-label b {
   color: #f0d28c;
-  font-size: 18px;
-}
-
-.center-hud .muted {
-  color: rgba(243, 236, 217, 0.78);
-  font-size: 10.5px;
+  font-size: 15px;
+  margin-left: 1px;
 }
 
 .center-hud .chicken-row {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: center;
   gap: 4px;
 }
 
-.center-hud .turn-hint {
-  margin: 0;
-  color: #f5d590;
-  font-size: 11.5px;
+.center-hud .tag {
+  font-size: 10.5px;
+  padding: 1px 5px;
 }
 
 .center-chicken-tile {
@@ -196,6 +219,39 @@
   padding: 0 5px;
   border-radius: 5px;
   background: rgba(255, 255, 255, 0.14);
+}
+
+/* 轮到谁：给该座位的标签套金环 + 呼吸点，取代压在牌河上的“行动中…”文字 */
+.seat-hud--active {
+  border-color: rgba(244, 214, 148, 0.7);
+  box-shadow:
+    0 0 0 1px rgba(244, 214, 148, 0.26),
+    0 0 16px rgba(244, 214, 148, 0.2);
+}
+
+.seat-hud--active::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f0d28c;
+  box-shadow: 0 0 8px rgba(240, 210, 140, 0.9);
+  animation: hud-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes hud-pulse {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
 }
 
 .subnav-btn {
@@ -487,4 +543,185 @@
   background: var(--warn-bg);
   border: 1px solid var(--warn-border);
   color: var(--warn);
+}
+
+/* ── 3D 覆盖层的牌局情报（纯 DOM，不进 3D 网格，不参与拾取） ────────────── */
+
+/* 座位听牌色条：贴在自家 HUD 胶囊下沿，绝对定位所以既不撑高胶囊也不压到立牌 */
+.seat-hud .threat-bar {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 1px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  cursor: help;
+}
+
+.seat-hud .threat-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.seat-hud .threat-fill.threat--gray {
+  background: rgba(243, 236, 217, 0.36);
+}
+
+.seat-hud .threat-fill.threat--yellow {
+  background: #e2c05c;
+}
+
+.seat-hud .threat-fill.threat--orange {
+  background: #f0a05c;
+}
+
+.seat-hud .threat-fill.threat--red {
+  background: #ff6b6b;
+  box-shadow: 0 0 6px rgba(255, 107, 107, 0.7);
+}
+
+/* 下家优先防：胶囊左上角的小圆点，不占排版宽度，悬浮写清原因 */
+.seat-hud .threat-flag {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #e26a6a;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 0 7px rgba(226, 106, 106, 0.85);
+  cursor: help;
+}
+
+/* 桌心胶囊里的阶段标签：只让这几像素接悬浮，胶囊其余部分继续 pointer-events:none */
+.center-hud .stage-chip {
+  color: #f0d28c;
+  font-weight: 800;
+  cursor: help;
+}
+
+.center-hud .wall-sep {
+  margin: 0 3px;
+  color: rgba(243, 236, 217, 0.5);
+}
+
+/* 危险牌提示条（桌面）：手牌带下方的空桌布左角。手牌上沿那侧紧贴本家牌河，
+   再往上就压牌面、与决策字标同排，所以落在牌排下方这条纯桌布带上（本家胶囊仍居中） */
+.danger-strip {
+  position: absolute;
+  z-index: 4;
+  left: 12px;
+  bottom: 34px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: min(46%, 320px);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(16, 28, 22, 0.66);
+  border: 1px solid rgba(226, 106, 106, 0.36);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  color: rgba(243, 236, 217, 0.86);
+  font-size: 11.5px;
+  white-space: nowrap;
+  /* 触屏下让位给双指取景手势；有 hover 的设备再打开，见文末 @media (hover:hover) */
+  pointer-events: none;
+  cursor: help;
+}
+
+.danger-strip-label {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffb0b0;
+}
+
+.danger-tips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.danger-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.danger-tip b {
+  font-size: 12px;
+}
+
+.danger-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* 深色桌布上重做四档配色，沿用 playHelpers.dangerClass 的分档口径 */
+.danger-strip .danger-tip.danger--high {
+  background: rgba(226, 106, 106, 0.2);
+  border-color: rgba(226, 106, 106, 0.55);
+  color: #ffb0b0;
+}
+
+.danger-strip .danger-tip.danger--mid {
+  background: rgba(240, 170, 90, 0.18);
+  border-color: rgba(240, 170, 90, 0.5);
+  color: #ffd0a0;
+}
+
+.danger-strip .danger-tip.danger--low {
+  background: rgba(226, 192, 92, 0.16);
+  border-color: rgba(226, 192, 92, 0.45);
+  color: #f2e2a8;
+}
+
+.danger-strip .danger-tip.danger--safe {
+  background: rgba(87, 214, 141, 0.14);
+  border-color: rgba(87, 214, 141, 0.4);
+  color: #a8e8c2;
+}
+
+.danger-strip-note {
+  flex: none;
+  font-size: 10.5px;
+  color: rgba(243, 236, 217, 0.72);
+}
+
+/* 危险牌条与决策条都是 DOM 浮层：关掉文本选中，长按拖拽取景时不会顺带选中文字 */
+.danger-strip,
+.hand-actions,
+.seat-hud,
+.center-hud {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 有鼠标的设备才开这些新元素的悬浮命中：3D 手势挂在 canvas 上，覆盖层每开一处就少一块取景区 */
+@media (hover: hover) {
+  .danger-strip,
+  .seat-hud .threat-bar,
+  .seat-hud .threat-flag,
+  .center-hud .stage-chip {
+    pointer-events: auto;
+  }
 }

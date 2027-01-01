@@ -56,6 +56,8 @@ pub struct DrillQuestionView {
     pub discards_total: u32,
     /// 题型分类标签（如“两面听”“好形一向听”“清龙背”“副露领先”）
     pub pattern: String,
+    /// 防守题：三家公开牌面 + 牌局阶段
+    pub defense: Option<DefenseSetupView>,
 }
 
 #[derive(Clone, Serialize)]
@@ -88,6 +90,12 @@ pub struct DiscardCandidateView {
     pub tile: TileView,
     pub shanten_after: i8,
     pub ukeire_total: u16,
+    /// 打后保留五块的搭子质量分（面子 6 / 两面 4 / 对子搭 3 / 嵌张 2 / 边张 1）
+    pub quality: u16,
+    /// 打后富余块里最好一块的分（0 = 没有富余块）
+    pub reserve: u16,
+    /// 打后保留块之间的重叠等张种数
+    pub overlap: u8,
     pub is_best: bool,
 }
 
@@ -102,6 +110,75 @@ pub struct DiscardFeedbackView {
     pub best_shanten: i8,
     pub candidates: Vec<DiscardCandidateView>,
     pub shape_notes: Vec<String>,
+    /// "常规效率" | "多搭取舍"
+    pub pattern: String,
+    /// 多搭题：最佳打法下的分块清单（面子 / 搭子 / 将 / 浮牌 / 多余块）
+    pub block_plan: Vec<String>,
+}
+
+/// 防守题：题面信息（三家公开牌面 + 阶段）。
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefenseOpponentView {
+    pub seat: u8,
+    pub name: String,
+    pub melds: Vec<MeldView>,
+    pub discards: Vec<TileView>,
+    pub declared_ting: bool,
+    pub has_pass: bool,
+    pub hand_count: u8,
+    pub tenpai_score: u8,
+    pub tenpai_label: String,
+    /// 座位防守权重：下家 1.15 / 对家 1.0 / 上家 0.9
+    pub pressure: f32,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefenseSetupView {
+    pub opponents: Vec<DefenseOpponentView>,
+    /// 开局 / 中盘 / 末盘
+    pub stage_label: String,
+    /// 该阶段的注意力重点
+    pub stage_focus: String,
+    pub wall_remaining: u8,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefenseCandidateView {
+    pub tile: TileView,
+    pub shanten_after: i8,
+    pub ukeire_total: u16,
+    pub danger: u8,
+    pub danger_label: String,
+    pub deal_in_pct: u8,
+    /// 分家放铳率：[下家, 对家, 上家]
+    pub per_seat: [u8; 3],
+    pub genbutsu: [bool; 3],
+    pub is_best: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefenseRevealView {
+    pub name: String,
+    pub hand: Vec<TileView>,
+    pub shanten: i8,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefenseFeedbackView {
+    pub correct: bool,
+    pub message: String,
+    /// "选最安全的一张" | "该不该收手" | "最容易点炮的一张"
+    pub pattern: String,
+    pub stage_label: String,
+    pub candidates: Vec<DefenseCandidateView>,
+    pub answer_tile: TileView,
+    pub answer_reasons: Vec<String>,
+    pub reveals: Vec<DefenseRevealView>,
 }
 
 #[derive(Clone, Serialize)]
@@ -203,6 +280,7 @@ pub struct DrillFeedbackView {
     pub waits: Option<WaitsFeedbackView>,
     pub fan: Option<FanFeedbackView>,
     pub read: Option<ReadFeedbackView>,
+    pub defense: Option<DefenseFeedbackView>,
 }
 
 fn parse_kind(kind: &str) -> DrillKind {
@@ -213,6 +291,7 @@ fn parse_kind(kind: &str) -> DrillKind {
         "waits" => DrillKind::Waits,
         "fan" => DrillKind::Fan,
         "read" => DrillKind::Read,
+        "defense" => DrillKind::Defense,
         _ => DrillKind::Shanten,
     }
 }
@@ -230,6 +309,7 @@ fn plain_question(kind: &str, tiles: &[Tile]) -> DrillQuestionView {
         wall_remaining: 0,
         discards_total: 0,
         pattern: String::new(),
+        defense: None,
     }
 }
 
@@ -243,7 +323,10 @@ fn meld_views(melds: &[(MeldKind, Tile)]) -> Vec<MeldView> {
 fn view_question(drill: &Drill) -> DrillQuestionView {
     match drill {
         Drill::Shanten(q) => plain_question("shanten", &q.tiles),
-        Drill::Discard(q) => plain_question("discard", &q.tiles),
+        Drill::Discard(q) => DrillQuestionView {
+            pattern: q.pattern.clone(),
+            ..plain_question("discard", &q.tiles)
+        },
         Drill::Route(q) => plain_question("route", &q.tiles),
         Drill::Ukeire(q) => DrillQuestionView {
             discard: Some(tile_view(q.discard)),
@@ -283,6 +366,47 @@ fn view_question(drill: &Drill) -> DrillQuestionView {
                 .collect();
             view
         }
+        Drill::Defense(q) => {
+            let mut view = plain_question("defense", &q.tiles);
+            view.pattern = q.pattern.clone();
+            view.wall_remaining = q.wall_remaining;
+            view.defense = Some(DefenseSetupView {
+                opponents: q
+                    .opponents
+                    .iter()
+                    .map(|o| DefenseOpponentView {
+                        seat: o.seat.0,
+                        name: o.name.clone(),
+                        melds: meld_views(&o.melds),
+                        discards: o.discards.iter().copied().map(tile_view).collect(),
+                        declared_ting: o.declared_ting,
+                        has_pass: o.has_pass,
+                        hand_count: o.hand_count,
+                        tenpai_score: o.tenpai_score,
+                        tenpai_label: o.tenpai_label.clone(),
+                        pressure: o.pressure,
+                    })
+                    .collect(),
+                stage_label: q.stage_label.clone(),
+                stage_focus: q.stage_focus.clone(),
+                wall_remaining: q.wall_remaining,
+            });
+            view
+        }
+    }
+}
+
+fn view_defense_candidate(c: &drill::DefenseCandidate) -> DefenseCandidateView {
+    DefenseCandidateView {
+        tile: tile_view(c.tile),
+        shanten_after: c.shanten_after,
+        ukeire_total: c.ukeire_total,
+        danger: c.danger,
+        danger_label: mahjong_core::advisor::danger_level(c.danger).to_string(),
+        deal_in_pct: c.deal_in_pct,
+        per_seat: c.per_seat,
+        genbutsu: c.genbutsu,
+        is_best: c.is_best,
     }
 }
 
@@ -315,22 +439,49 @@ fn view_candidate(c: &drill::DiscardCandidate) -> DiscardCandidateView {
         tile: tile_view(c.tile),
         shanten_after: c.shanten_after,
         ukeire_total: c.ukeire_total,
+        quality: c.quality,
+        reserve: c.reserve,
+        overlap: c.overlap,
         is_best: c.is_best,
     }
 }
 
-/// 生成下一题（`kind`: "shanten" 看向听 / "discard" 快速下叫）。
+/// 出题强度档位的「题目侧重」说明（前端按段位显示，文案来自引擎，保证与筛选条件同源）。
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StrengthProfileView {
+    pub level: u8,
+    pub label: String,
+    pub focus: String,
+    pub skip: String,
+}
+
+/// 生成下一题（`kind`: "shanten" 看向听 / "discard" 快速下叫 / "defense" 防守与收手 …）。
+/// `level`：出题强度 1..=7，跟随玩家段位（缺省 4 = 不筛题型）。
 #[tauri::command]
 pub fn next_drill(
     kind: String,
     seed: Option<u64>,
+    level: Option<u8>,
     state: State<'_, DrillState>,
 ) -> DrillQuestionView {
     let seed = seed.unwrap_or_else(crate::generate_seed);
-    let drill = drill::generate(parse_kind(&kind), seed);
+    let drill = drill::generate_at(parse_kind(&kind), seed, level.unwrap_or(4).clamp(1, 7));
     let view = view_question(&drill);
     *state.current.lock().expect("drill mutex poisoned") = Some(drill);
     view
+}
+
+/// 查某档强度实际多出 / 回避哪类题（段位页与练习页共用一份口径）。
+#[tauri::command]
+pub fn drill_profile(level: Option<u8>) -> StrengthProfileView {
+    let p = drill::profile_of(level.unwrap_or(4).clamp(1, 7));
+    StrengthProfileView {
+        level: p.level,
+        label: p.label.to_string(),
+        focus: p.focus.to_string(),
+        skip: p.skip.to_string(),
+    }
 }
 
 /// 提交答案：向听题为 0..=4 桶；弃牌题为牌种索引。
@@ -345,6 +496,7 @@ pub fn answer_drill(answer: u32, state: State<'_, DrillState>) -> Result<DrillFe
             let dec = &fb.decomposition;
             Ok(DrillFeedbackView {
                 kind: "shanten".into(),
+                defense: None,
                 shanten: Some(ShantenFeedbackView {
                     correct: fb.correct,
                     answer_bucket: fb.answer_bucket,
@@ -389,6 +541,7 @@ pub fn answer_drill(answer: u32, state: State<'_, DrillState>) -> Result<DrillFe
             let fb = drill::grade_discard(q, tile).ok_or_else(|| "无效的弃牌".to_string())?;
             Ok(DrillFeedbackView {
                 kind: "discard".into(),
+                defense: None,
                 shanten: None,
                 discard: Some(DiscardFeedbackView {
                     quality: fb.quality.to_string(),
@@ -399,6 +552,8 @@ pub fn answer_drill(answer: u32, state: State<'_, DrillState>) -> Result<DrillFe
                     best_shanten: fb.best_shanten,
                     candidates: fb.candidates.iter().map(view_candidate).collect(),
                     shape_notes: fb.shape_notes,
+                    pattern: fb.pattern,
+                    block_plan: fb.block_plan,
                 }),
                 route: None,
                 ukeire: None,
@@ -412,6 +567,7 @@ pub fn answer_drill(answer: u32, state: State<'_, DrillState>) -> Result<DrillFe
             let fb = drill::grade_route(q, chosen);
             Ok(DrillFeedbackView {
                 kind: "route".into(),
+                defense: None,
                 shanten: None,
                 discard: None,
                 route: Some(RouteFeedbackView {
@@ -435,6 +591,7 @@ pub fn answer_drill(answer: u32, state: State<'_, DrillState>) -> Result<DrillFe
             let fb = drill::grade_ukeire(q, answer.min(u16::MAX as u32) as u16);
             Ok(DrillFeedbackView {
                 kind: "ukeire".into(),
+                defense: None,
                 shanten: None,
                 discard: None,
                 route: None,
@@ -456,6 +613,7 @@ pub fn answer_drill(answer: u32, state: State<'_, DrillState>) -> Result<DrillFe
             let fb = drill::grade_waits(q, answer);
             Ok(DrillFeedbackView {
                 kind: "waits".into(),
+                defense: None,
                 shanten: None,
                 discard: None,
                 route: None,
@@ -476,6 +634,7 @@ pub fn answer_drill(answer: u32, state: State<'_, DrillState>) -> Result<DrillFe
             let fb = drill::grade_fan(q, answer);
             Ok(DrillFeedbackView {
                 kind: "fan".into(),
+                defense: None,
                 shanten: None,
                 discard: None,
                 route: None,
@@ -523,6 +682,38 @@ pub fn answer_drill(answer: u32, state: State<'_, DrillState>) -> Result<DrillFe
                         })
                         .collect(),
                     message: fb.message,
+                }),
+                defense: None,
+            })
+        }
+        Drill::Defense(q) => {
+            let fb = drill::grade_defense(q, Tile(answer as u8)).ok_or_else(|| "该题无候选牌".to_string())?;
+            Ok(DrillFeedbackView {
+                kind: "defense".into(),
+                shanten: None,
+                discard: None,
+                route: None,
+                ukeire: None,
+                waits: None,
+                fan: None,
+                read: None,
+                defense: Some(DefenseFeedbackView {
+                    correct: fb.correct,
+                    message: fb.message,
+                    pattern: fb.pattern,
+                    stage_label: fb.stage_label,
+                    candidates: fb.candidates.iter().map(view_defense_candidate).collect(),
+                    answer_tile: tile_view(fb.answer_tile),
+                    answer_reasons: fb.answer_reasons,
+                    reveals: fb
+                        .reveals
+                        .into_iter()
+                        .map(|(name, hand, shanten)| DefenseRevealView {
+                            name,
+                            hand: hand.iter().copied().map(tile_view).collect(),
+                            shanten,
+                        })
+                        .collect(),
                 }),
             })
         }

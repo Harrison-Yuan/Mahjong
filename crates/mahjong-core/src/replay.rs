@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::rules::{default_ruleset, find_ruleset, RuleConfig};
 use crate::settle::Outcome;
 use crate::state::{
-    apply, start_hand, ActionRecord, Phase, RuleError, Seat, TableState,
+    apply, start_hand, Action, ActionRecord, Phase, RuleError, Seat, TableState,
 };
 
 /// 一局的牌谱记录：只存可复现所需的最少信息。
@@ -87,6 +87,18 @@ pub struct ReplayStats {
     pub avg_win_fan: f64,
     pub best_net: i64,
     pub worst_net: i64,
+    /// 本人出牌总手数（放铳率的分母）
+    pub my_discards: u32,
+    /// 放铳率 = 放铳次数 / 本人出牌手数 × 100（比「次/局」更能反映防守水平）
+    pub deal_in_rate_pct: f64,
+    /// 本人报听过的局数
+    pub ting_games: u32,
+    pub ting_rate_pct: f64,
+    /// 本人杠的总次数（暗杠 / 明杠 / 补杠）
+    pub gangs: u32,
+    pub gang_per_game: f64,
+    /// 本人碰的总次数
+    pub pengs: u32,
 }
 
 /// 汇总若干牌谱的个人（`human` 座位）统计；未打完或复现失败的牌谱会被跳过。
@@ -131,13 +143,33 @@ pub fn summarize(records: &[ReplayRecord], human: Seat) -> ReplayStats {
             }
             Outcome::Draw => st.draws += 1,
         }
+        // 行为计数直接从牌谱取，不必额外重放一遍状态机
+        for a in rec.actions.iter().filter(|a| a.seat == human) {
+            match &a.action {
+                Action::Discard { .. } => st.my_discards += 1,
+                Action::DeclareTing { .. } => {
+                    st.ting_games += 1;
+                    break; // 一局只记一次报听
+                }
+                Action::Peng { .. } => st.pengs += 1,
+                Action::GangMing { .. } | Action::GangAn { .. } | Action::GangBu { .. } => {
+                    st.gangs += 1
+                }
+                _ => {}
+            }
+        }
     }
     st.games = games;
     if games > 0 {
         st.avg_net = st.total_net as f64 / games as f64;
         st.win_rate_pct = st.wins as f64 * 100.0 / games as f64;
+        st.ting_rate_pct = st.ting_games as f64 * 100.0 / games as f64;
+        st.gang_per_game = st.gangs as f64 / games as f64;
         st.best_net = best;
         st.worst_net = worst;
+    }
+    if st.my_discards > 0 {
+        st.deal_in_rate_pct = st.deal_ins as f64 * 100.0 / st.my_discards as f64;
     }
     if st.wins > 0 {
         st.avg_win_fan = fan_sum as f64 / st.wins as f64;
@@ -234,5 +266,62 @@ mod tests {
         unfinished.actions.truncate(1);
         let mixed = summarize(&[records[0].clone(), unfinished], Seat(0));
         assert_eq!(mixed.games, 1);
+    }
+
+    #[test]
+    fn summary_counts_defense_and_meld_behaviour() {
+        let bot = ExpertBot::default();
+        let records: Vec<ReplayRecord> = (21u64..221).map(|s| ReplayRecord::from_state(&play_full(s, &bot))).collect();
+        let stats = summarize(&records, Seat(0));
+        assert_eq!(stats.games, 200);
+        // 每局本家大约打 9～14 张（牌墙 55 张、四家分摊）
+        assert!(stats.my_discards > 30, "六局应有几十手出牌，实际 {}", stats.my_discards);
+        // 放铳率必须落在合理区间（放铳次数 / 出牌手数）
+        let expected = stats.deal_ins as f64 * 100.0 / stats.my_discards as f64;
+        assert!((stats.deal_in_rate_pct - expected).abs() < 1e-9);
+        assert!(stats.deal_in_rate_pct < 40.0, "放铳率不应高得离谱：{}", stats.deal_in_rate_pct);
+        println!(
+            "样本口径：games={} winRate={:.1}% deal_in={:.2}% ting={:.1}% gangs/局={:.2} pengs={} avgNet={:+.2}",
+            stats.games,
+            stats.win_rate_pct,
+            stats.deal_in_rate_pct,
+            stats.ting_rate_pct,
+            stats.gang_per_game,
+            stats.pengs,
+            stats.avg_net
+        );
+        // 专家口径自对弈（四家同级）应接近零和、和牌率接近 25%
+        assert!(stats.avg_net.abs() < 6.0, "四家同级时本家场均净分应接近 0：{}", stats.avg_net);
+        assert!(
+            (15.0..=40.0).contains(&stats.win_rate_pct),
+            "四家同级时和牌率应接近 25%：{}",
+            stats.win_rate_pct
+        );
+        // 报听只在首巡可选，引擎里天然稀少：只要求比率与计数自洽
+        assert!(stats.ting_rate_pct <= 100.0);
+        // 杠与碰由牌谱直接数出来：应与牌谱里的动作数吻合
+        let gang_manual = records.iter().fold(0u32, |acc, r| {
+            acc + r
+                .actions
+                .iter()
+                .filter(|a| {
+                    a.seat == Seat(0)
+                        && matches!(
+                            a.action,
+                            Action::GangMing { .. } | Action::GangAn { .. } | Action::GangBu { .. }
+                        )
+                })
+                .count() as u32
+        });
+        assert_eq!(stats.gangs, gang_manual);
+        assert!((stats.gang_per_game - gang_manual as f64 / 200.0).abs() < 1e-9);
+        let peng_manual = records.iter().fold(0u32, |acc, r| {
+            acc + r
+                .actions
+                .iter()
+                .filter(|a| a.seat == Seat(0) && matches!(a.action, Action::Peng { .. }))
+                .count() as u32
+        });
+        assert_eq!(stats.pengs, peng_manual);
     }
 }

@@ -52,6 +52,53 @@
   color: var(--gold);
 }
 
+/* 多搭取舍题：把题面拆成块，富余块与结论单独着色 */
+.block-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px dashed var(--card-border);
+  background: var(--card-soft);
+}
+
+.block-plan-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-dim);
+}
+
+.block-plan-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+.block-plan-list li {
+  font-variant-numeric: tabular-nums;
+}
+
+.block-plan--surplus {
+  color: var(--danger, #c0392b);
+  font-weight: 700;
+}
+
+.block-plan--verdict {
+  flex-basis: 100%;
+  list-style: none;
+  margin-left: -18px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+  color: var(--gold);
+  font-weight: 700;
+}
+
 .candidates {
   display: flex;
   flex-direction: column;
@@ -168,6 +215,41 @@
   justify-content: flex-end;
 }
 
+/* 防守题：危险度分档着色（≥75 危险 / ≥50 偏危险 / ≥30 中等 / 其余安全） */
+.danger--safe {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.danger--low {
+  background: var(--line);
+  color: var(--ink-dim);
+}
+
+.danger--mid {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.danger--high {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+/* 分家放铳率：下家 / 对家 / 上家一格一带现物标记 */
+.seat-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 7px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.seat-cell .tag {
+  margin-right: 0;
+}
+
 @media (max-width: 720px) {
   .feedback {
     padding: 10px 12px;
@@ -177,5 +259,21 @@
   }
   .table-wrap {
     -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* 手机端：逐张对比表保持横向可滚，放铳率那一列收紧不撑破表格 */
+@media (max-width: 760px) {
+  .data-table th,
+  .data-table td {
+    padding: 6px 8px;
+  }
+  .seat-cell {
+    margin-right: 5px;
+    font-size: 11px;
+  }
+  .seat-cell .tag {
+    font-size: 10px;
+    padding: 1px 4px;
   }
 }

@@ -112,10 +112,14 @@
     max-width: 20%;
   }
 
+  /* 横屏时盘心偏上（实测 y 32~44%），标签跟着上移，别压到本家牌河 */
   .center-hud {
-    padding: 4px 6px;
-    gap: 2px;
-    max-width: 34%;
+    top: 38%;
+    /* 窄视口横屏时竖屏那套 bottom: 82px 也生效，不重置会把胶囊拉成一整条压住牌桌 */
+    bottom: auto;
+    padding: 2px 8px;
+    gap: 2px 6px;
+    max-width: 40%;
   }
 
   .center-hud .wall-label {
@@ -124,11 +128,6 @@
 
   .center-hud .wall-label b {
     font-size: 14px;
-  }
-
-  .center-hud .muted,
-  .center-hud .turn-hint {
-    font-size: 9.5px;
   }
 
   /* 横屏矮窗口：实测本家手牌带约占画面底部 7~21%，决策字标贴着牌排上沿浮起 */
@@ -154,5 +153,57 @@
 
   .hand-actions .hint {
     display: none;
+  }
+
+  /* 横屏矮窗口：本家手牌带紧贴底边（7~21%），危险牌条只占左下角那条窄桌布，
+     横向不越过手牌排的最左一张，纵向压在牌排下方的空桌布上 */
+  .danger-strip {
+    left: 6px;
+    right: auto;
+    bottom: 3px;
+    gap: 4px;
+    padding: 0 6px;
+    font-size: 10px;
+    max-width: 18%;
+  }
+
+  .danger-strip-label,
+  .danger-strip-note {
+    display: none;
+  }
+
+  .danger-tips .danger-tip:nth-child(n+3) {
+    display: none;
+  }
+
+  .danger-tip {
+    padding: 0 5px;
+    font-size: 10px;
+    gap: 2px;
+  }
+
+  .danger-tip b {
+    font-size: 11px;
+  }
+
+  .danger-dot {
+    width: 5px;
+    height: 5px;
+  }
+
+  /* 胶囊高度只有十几像素，听牌色条收薄一点，别盖住标签文字 */
+  .seat-hud .threat-bar {
+    left: 4px;
+    right: 4px;
+    bottom: 0;
+    height: 2px;
+  }
+
+  /* 横屏桌心仍按居中定位，取消竖屏那套“让位给危险牌条”的左对齐 */
+  .play3d-wrap--danger .center-hud {
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 40%;
+    overflow: visible;
   }
 }

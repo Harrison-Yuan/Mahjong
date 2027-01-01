@@ -15,7 +15,8 @@ export interface SavedReplay {
 }
 
 const STORAGE_KEY = 'mahjong.replays.v1'
-const MAX_REPLAYS = 30
+/** 本机最多保留的牌谱局数（段位对局判据的样本上限，需 ≥ 巅峰段位的 50 局门槛） */
+export const MAX_REPLAYS = 60
 
 /** 读取本地牌谱列表（按保存时间倒序），损坏数据静默丢弃。 */
 export function loadReplays(): SavedReplay[] {
