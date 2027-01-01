@@ -1067,6 +1067,50 @@ pub fn grade_shanten(q: &ShantenQuestion, chosen_bucket: u8) -> ShantenFeedback 
     }
 }
 
+/// 打某张后「计入向听的保留块」清单（类型 + 牌），用于解释同向听同进张时的取舍。
+/// 只按第一次出现删一张（对子打一张还剩一张），与判分口径一致。
+fn kept_blocks(tiles: &[Tile], drop: Tile) -> Vec<(&'static str, Vec<Tile>)> {
+    let Some(idx) = tiles.iter().position(|&t| t == drop) else {
+        return Vec::new();
+    };
+    let after: Vec<Tile> = tiles
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|&(i, _)| i != idx)
+        .map(|(_, t)| t)
+        .collect();
+    let plan = shanten::plan_blocks(&TileCounts::of(&after), 0);
+    plan.blocks
+        .iter()
+        .filter(|b| b.kept)
+        .map(|b| (b.kind, b.tiles.clone()))
+        .collect()
+}
+
+/// 两种打法保留块的差异：各自独有的块（含类型与质量分），用来指认「差在哪一块」。
+fn kept_block_gap(
+    tiles: &[Tile],
+    best: Tile,
+    chosen: Tile,
+) -> Option<(String, String)> {
+    let a = kept_blocks(tiles, best);
+    let b = kept_blocks(tiles, chosen);
+    let fmt = |items: &[(&'static str, Vec<Tile>)]| -> String {
+        items
+            .iter()
+            .map(|(kind, ts)| format!("{} {}（{} 分）", kind, group_text(ts), shanten::block_score(kind)))
+            .collect::<Vec<_>>()
+            .join("、")
+    };
+    let only_a: Vec<_> = a.iter().filter(|x| !b.contains(*x)).cloned().collect();
+    let only_b: Vec<_> = b.iter().filter(|x| !a.contains(*x)).cloned().collect();
+    if only_a.is_empty() || only_b.is_empty() || only_a.len() > 2 || only_b.len() > 2 {
+        return None;
+    }
+    Some((fmt(&only_a), fmt(&only_b)))
+}
+
 /// 弃牌题判分与解释。
 pub fn grade_discard(q: &DiscardQuestion, chosen_tile: Tile) -> Option<DiscardFeedback> {
     let chosen = q
@@ -1154,6 +1198,58 @@ pub fn grade_discard(q: &DiscardQuestion, chosen_tile: Tile) -> Option<DiscardFe
             chosen.reserve,
             chosen.overlap,
         );
+        ("same_shanten", false, msg)
+    } else if tie {
+        // 非多搭题也会打平：向听与进张都一样时，分差来自保留块质量，不能谎报「有效牌更少」
+        let b = best_one.expect("打平必有最佳候选");
+        // 先说清是哪一项次级判据分出胜负（与出题排序同序：质量分 → 富余块 → 重叠等张）
+        let why = if b.quality != chosen.quality {
+            format!(
+                "保留五块质量分 {} 比 {} 高",
+                b.quality, chosen.quality
+            )
+        } else if b.reserve != chosen.reserve {
+            format!(
+                "还留有 {} 分的富余块当弹性（另一打法只留 {}）",
+                b.reserve, chosen.reserve
+            )
+        } else {
+            format!(
+                "重叠等张只有 {} 种（另一打法 {} 种，同一张牌被两处等只算一副）",
+                b.overlap, chosen.overlap
+            )
+        };
+        let blocks = match kept_block_gap(&q.tiles, b.tile, chosen.tile) {
+            Some((only_best, only_chosen)) => Some(format!(
+                "打 {} 留下 {}，打 {} 留下 {}",
+                b.tile.label(),
+                only_best,
+                chosen.tile.label(),
+                only_chosen
+            )),
+            None => None,
+        };
+        let msg = match blocks {
+            Some(gap) => format!(
+                "打 {} 与打 {} 同为 {} 向听、有效牌都是 {} 张，快慢没差别，差别在留下的块：{}——{}。次级判据依次是保留块质量（面子 6 / 两面 4 / 对子搭 3 / 嵌张 2 / 边张 1）、富余块弹性、重叠等张。更推荐打 {}。",
+                chosen.tile.label(),
+                b.tile.label(),
+                chosen.shanten_after,
+                chosen.ukeire_total,
+                gap,
+                why,
+                best_labels
+            ),
+            None => format!(
+                "打 {} 与打 {} 同为 {} 向听、有效牌都是 {} 张，快慢没差别，差别在{}。次级判据依次是保留块质量（面子 6 / 两面 4 / 对子搭 3 / 嵌张 2 / 边张 1）、富余块弹性、重叠等张。更推荐打 {}。",
+                chosen.tile.label(),
+                b.tile.label(),
+                chosen.shanten_after,
+                chosen.ukeire_total,
+                why,
+                best_labels
+            ),
+        };
         ("same_shanten", false, msg)
     } else {
         let msg = format!(
@@ -3032,6 +3128,7 @@ mod tests {
     fn discard_question_is_valid_and_grading_works() {
         let mut multi_count = 0usize;
         let mut normal_count = 0usize;
+        let mut tie_count = 0usize;
         for seed in 0..150u64 {
             let q = generate_discard(seed);
             assert_eq!(q.tiles.len(), 14);
@@ -3087,7 +3184,18 @@ mod tests {
             } else {
                 assert!(fb.block_plan.is_empty());
             }
-            if let Some(worse) = q.candidates.iter().find(|c| !c.is_best) {
+            // 优先挑「向听与进张都打平」的非最佳候选：那正是次级判据在分胜负的情形
+            let worse = q
+                .candidates
+                .iter()
+                .find(|c| {
+                    !c.is_best
+                        && c.shanten_after == q.best_shanten
+                        && c.ukeire_total == b0.ukeire_total
+                })
+                .or_else(|| q.candidates.iter().find(|c| !c.is_best))
+                .cloned();
+            if let Some(worse) = worse {
                 let fb_worse = grade_discard(&q, worse.tile).unwrap();
                 assert!(!fb_worse.correct);
                 let expected = if worse.shanten_after > q.best_shanten {
@@ -3097,13 +3205,34 @@ mod tests {
                 };
                 assert_eq!(fb_worse.quality, expected);
                 assert!(!fb_worse.best_discards.is_empty());
-                if multi && worse.shanten_after == q.best_shanten && worse.ukeire_total == b0.ukeire_total
-                {
+                if worse.shanten_after == q.best_shanten && worse.ukeire_total == b0.ukeire_total {
+                    // 打平时不许谎报「有效牌更少」，必须点出是哪条次级判据分出胜负
                     assert!(
-                        fb_worse.message.contains("比五搭子多"),
-                        "多搭题进张打平时应讲清块数差：{}",
+                        !fb_worse.message.contains("但有效牌只有"),
+                        "seed={seed} 进张相同却谎报枚数：{}",
                         fb_worse.message
                     );
+                    assert!(
+                        fb_worse.message.contains("质量分")
+                            || fb_worse.message.contains("富余块")
+                            || fb_worse.message.contains("重叠等张"),
+                        "seed={seed} 打平却没讲次级判据：{}",
+                        fb_worse.message
+                    );
+                    if multi {
+                        assert!(
+                            fb_worse.message.contains("比五搭子多"),
+                            "多搭题进张打平时应讲清块数差：{}",
+                            fb_worse.message
+                        );
+                    } else {
+                        assert!(
+                            fb_worse.message.contains("差别在"),
+                            "常规题打平时应说明差别落在哪：{}",
+                            fb_worse.message
+                        );
+                        tie_count += 1;
+                    }
                 }
             }
         }
@@ -3111,6 +3240,7 @@ mod tests {
             multi_count > 0 && normal_count > 0,
             "两种题型都应出现：常规 {normal_count}、多搭 {multi_count}"
         );
+        assert!(tie_count > 0, "样本里没出现常规题进张打平的取舍，无法验证次级判据文案");
     }
 
     #[test]

@@ -182,7 +182,8 @@ onMounted(() => {
         胡牌只要 4 面子 + 1 将共 5 块，多出来的那块就是富余块，先打它涉及的牌；
         两块一样差时比谁的重叠等张更多、谁还留着两头等的弹性。本题 {{ discardTrace }}。</template
         ><template v-else>逐张试打，打完变慢的直接淘汰 → 剩下的一样快时比能摸的牌谁更多 →
-        还并列就留两面和连形。本题 {{ discardTrace }}。</template>
+        还并列就比留下的搭子质量，拆掉最差的愚形（边张 < 嵌张 < 对子搭 < 两面）。本题
+        {{ discardTrace }}。</template>
       </p>
       <div v-if="isMultiDiscard && discardFeedback.blockPlan.length" class="block-plan">
         <span class="block-plan-title">题面分块（前 5 块计入向听）</span>

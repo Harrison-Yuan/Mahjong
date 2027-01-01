@@ -692,7 +692,8 @@ pub struct BlockPlan {
     pub overlap: u8,
 }
 
-fn block_score(kind: &str) -> u16 {
+/// 单块的质量分（五搭子取舍与教学解释共用同一把尺：面子 6 / 两面 4 / 对子搭 3 / 嵌张 2 / 边张 1）。
+pub fn block_score(kind: &str) -> u16 {
     match kind {
         "顺子" | "刻子" => 6,
         "两面" => 4,
