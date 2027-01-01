@@ -61,6 +61,8 @@ cargo run --release -q -p mahjong-core --example calibration -- 2000000 shape
 cargo run --release -q -p mahjong-core --example calibration -- 400000 uke
 # 策略 A/B：同种子换座配对赛，现会输出 SE 与 t 值
 cargo run --release -q -p mahjong-core --example bot_arena -- 30000 expert speed
+# 民间口诀核验（先打孤张 / 拆搭不拆刻 / 生熟张危险度，10 万手）
+cargo run --release -q -p mahjong-core --example mnemonic_stats -- 100000
 # 出题强度探针（已删：2027-01-02，数据见 §2.1 表）
 cargo run --release -q -p mahjong-core --example strength_probe -- all 10
 ```
@@ -486,6 +488,14 @@ peakRank / demoteInDays / season / seasonHistory   // 新增导出
 - 有效档**单调**，最高/最低 **204.5×**
 - 现物按家数：0 家 **1.34%** / 1 家 **0.81%** / 2 家 **0.44%** / 3 家 **0.00%**
 - 赢家口径现物折扣 ≈ **0.28**，但只有 **40 例** → 区间极宽，模型取 0.45 是保守折中，**不要**回灌成 0.28
+
+### 民间口诀核验（`mnemonic_stats`，10 万手 / 99998 手有效）
+
+- 先打孤张：随机 14 张里 **74.6%** 的手牌最优弃牌集合含孤张；按牌次算孤张占 **51.3%**、搭子 42.6%、对子 5.8%、刻子 0.2%。
+- 拆搭不拆刻：刻子与搭子都能拆的 **16582** 手里，**92.9%** 拆搭子更优、5.2% 拆刻子更优、1.9% 平；均值 拆搭 向听 2.02 / 进张 36.35，拆刻 向听 2.59 / 进张 40.10（拆刻进张多但慢半手）。
+- 生张 vs 熟张（此处「熟」= 牌桌已出现过的同张，不是对家现物；`ShantenBot` 自对弈、不防守）：**同阶段同牌类内生张一律更高** —— 后期中张 2.44% vs 1.46%、后期幺九 1.91% vs 0.79%、中期中张 0.45% vs 0.26%。
+  **别引用跨阶段合并值**（0.94× 看似熟张更危险）：熟张集中在后期被打出，是阶段混杂的辛普森悖论。
+- 搭子满额（引擎核）：两面 23 听 8 张；嵌张 13、边张 12 各听 4 张。
 
 ### 副露 → 听牌真值（`ting`，上轮 15000 局）
 
