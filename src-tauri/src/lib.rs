@@ -439,6 +439,7 @@ pub fn run() {
             play::start_play,
             play::get_play_state,
             play::play_action,
+            play::step_play,
             play::get_play_coach,
             play::get_play_read,
             play::get_fan_catalog,

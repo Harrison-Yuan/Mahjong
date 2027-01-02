@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { TableAssets } from './tableAssets'
-import { FACE_Z, HAND_Z, TILE_D, TILE_H, TILE_W, handSlotX } from './tableLayout'
+import { DRAWN_GAP, FACE_Z, HAND_Z, TILE_D, TILE_H, TILE_W, handSlotX } from './tableLayout'
 
 export interface HandHighlight {
   selectedTile: number | null
@@ -228,18 +228,20 @@ export class HandRow {
   }
 
   private relayout() {
+    // 刚摸进的牌与理好的手牌之间留一段间隔（亮牌平摊时不需要）
+    const gap = this.separateLast && !this.reveal ? DRAWN_GAP : 0
     // 推倒后牌是平躺的，间距略放宽，避免相邻牌面互相压边
     const spacing = this.reveal ? TILE_W + 0.03 : this.spacing
     const active = this.records.filter((r) => !r.removing)
     const count = active.length
     active.forEach((r, i) => {
-      r.targetX = handSlotX(i, count, spacing)
+      r.targetX = handSlotX(i, count, spacing, gap)
       this.placeNew(r)
     })
     this.records
       .filter((r) => r.removing)
       .forEach((r, j) => {
-        r.targetX = handSlotX(count + j, count, spacing)
+        r.targetX = handSlotX(count + j, count, spacing, gap)
         this.placeNew(r)
       })
   }

@@ -15,10 +15,6 @@
     height: clamp(340px, calc(100dvh - 280px), 640px);
   }
 
-  .seat-hud {
-    padding: 3px 7px;
-  }
-
   .center-hud {
     padding: 5px 8px;
   }
@@ -61,57 +57,6 @@
     gap: 8px;
   }
 
-  /* 横屏矮窗口：实测三家立牌排从画面顶部 6~9% 就开始了，提示栏收成顶部单行小标签才不压牌 */
-  .seat-hud {
-    padding: 1px 5px;
-    border-radius: 8px;
-  }
-
-  .seat-hud .pseat-head {
-    font-size: 9.5px;
-    gap: 3px;
-    flex-wrap: nowrap;
-  }
-
-  /* 空间有限，横屏只保留座位、张数和最新一手 */
-  .seat-hud .dealer-badge,
-  .seat-hud .tag {
-    display: none;
-  }
-
-  .seat-hud--top {
-    top: 2px;
-    max-width: 40%;
-  }
-
-  .seat-hud--left,
-  .seat-hud--right {
-    top: 2px;
-    max-width: 22%;
-  }
-
-  .seat-hud--left {
-    left: 4px;
-  }
-
-  .seat-hud--right {
-    right: 4px;
-  }
-
-  .seat-hud .pseat-head {
-    font-size: 10px;
-    gap: 3px;
-  }
-
-  .seat-hud .muted {
-    font-size: 9.5px;
-  }
-
-  .seat-hud--left,
-  .seat-hud--right {
-    max-width: 20%;
-  }
-
   /* 横屏时盘心偏上（实测 y 32~44%），标签跟着上移，别压到本家牌河 */
   .center-hud {
     top: 38%;
@@ -151,16 +96,12 @@
     font-size: 15px;
   }
 
-  .hand-actions .hint {
-    display: none;
-  }
-
-  /* 横屏矮窗口：本家手牌带紧贴底边（7~21%），危险牌条只占左下角那条窄桌布，
-     横向不越过手牌排的最左一张，纵向压在牌排下方的空桌布上 */
+  /* 横屏矮窗口：本家手牌带紧贴底边（底部 5~16%），危险牌条抬到手牌上沿之上，
+     横向只占左侧窄条，避开居中的决策字标 */
   .danger-strip {
     left: 6px;
     right: auto;
-    bottom: 3px;
+    bottom: 18%;
     gap: 4px;
     padding: 0 6px;
     font-size: 10px;
@@ -189,21 +130,5 @@
   .danger-dot {
     width: 5px;
     height: 5px;
-  }
-
-  /* 胶囊高度只有十几像素，听牌色条收薄一点，别盖住标签文字 */
-  .seat-hud .threat-bar {
-    left: 4px;
-    right: 4px;
-    bottom: 0;
-    height: 2px;
-  }
-
-  /* 横屏桌心仍按居中定位，取消竖屏那套“让位给危险牌条”的左对齐 */
-  .play3d-wrap--danger .center-hud {
-    left: 50%;
-    transform: translateX(-50%);
-    max-width: 40%;
-    overflow: visible;
   }
 }

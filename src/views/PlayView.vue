@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AnalyzeView from './AnalyzeView.vue'
 import Play3DStage from '../components/play/Play3DStage.vue'
 import PlayCoachSide from '../components/play/PlayCoachSide.vue'
@@ -15,6 +15,7 @@ import {
   getPlayState,
   playAction,
   startPlay,
+  stepPlay,
   type ActionOption,
   type ActionPayload,
   type CoachAdviceView,
@@ -202,6 +203,53 @@ async function maybeSaveReplay() {
   }
 }
 
+/** 机器人两次出牌之间的停顿：留时间看清浮标落在哪张弃牌上 */
+const BOT_DELAY_MS = 2000
+/** 行牌流程代号：新开局 / 卸载时自增，用来作废还在等待中的旧流程 */
+let botFlow = 0
+let botDriving = false
+/** 上一次停顿对应的累计弃牌数：只有真的有人打出一张牌才停顿 */
+let lastSeenDiscards = -1
+
+function waitBot(ms: number, flow: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    window.setTimeout(() => resolve(flow === botFlow), ms)
+  })
+}
+
+/** 逐拍驱动机器人行牌：每有人打出一张牌就停 2s，再让下家自动出牌，方便看清浮标流动 */
+async function driveBots() {
+  if (botDriving) return
+  botDriving = true
+  const flow = botFlow
+  try {
+    for (;;) {
+      const cur = state.value
+      if (flow !== botFlow) return
+      if (!cur || cur.isHumanTurn || cur.phase === 'settled') break
+      if (cur.discardsTotal !== lastSeenDiscards) {
+        lastSeenDiscards = cur.discardsTotal
+        const ok = await waitBot(BOT_DELAY_MS, flow)
+        if (!ok || state.value !== cur) return
+      }
+      let next: PlayStateView
+      try {
+        next = await stepPlay()
+      } catch (e) {
+        error.value = e instanceof Error ? e.message : String(e)
+        return
+      }
+      if (flow !== botFlow) return
+      state.value = next
+    }
+    if (flow !== botFlow) return
+    if (state.value?.isHumanTurn) await refreshCoach()
+    await maybeSaveReplay()
+  } finally {
+    if (flow === botFlow) botDriving = false
+  }
+}
+
 function evaluateMove(advice: CoachAdviceView, action: ActionPayload) {
   if (action.type === 'discard' || action.type === 'declare_ting') {
     const tileIdx = action.type === 'discard' ? action.tile : action.discard
@@ -269,6 +317,7 @@ async function runAction(action: ActionPayload) {
     coachSheet.value = false
     await refreshCoach()
     await maybeSaveReplay()
+    void driveBots()
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -278,6 +327,9 @@ async function runAction(action: ActionPayload) {
 
 async function onNewGame() {
   if (loading.value) return
+  botFlow += 1
+  botDriving = false
+  lastSeenDiscards = -1
   loading.value = true
   error.value = null
   lastEval.value = null
@@ -286,6 +338,7 @@ async function onNewGame() {
     state.value = await startPlay(null, selectedRulesetId.value || null)
     selectedTile.value = null
     await refreshCoach()
+    void driveBots()
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -299,14 +352,21 @@ onMounted(async () => {
     const existing = await getPlayState()
     if (existing) {
       state.value = existing
+      lastSeenDiscards = -1
       await refreshCoach()
       await maybeSaveReplay()
+      void driveBots()
     } else {
       await onNewGame()
     }
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   }
+})
+
+onBeforeUnmount(() => {
+  botFlow += 1
+  botDriving = false
 })
 
 const settlement = computed(() => state.value?.settlement ?? null)
@@ -405,9 +465,6 @@ usePlayKeyboard({
             :coach-enabled="coachEnabled"
             :loading="loading"
             :self="self!"
-            :right="right!"
-            :top="top!"
-            :left="left!"
             :settlement="!!settlement"
             :human-turn="humanTurn"
             :ting-options="tingOptions"

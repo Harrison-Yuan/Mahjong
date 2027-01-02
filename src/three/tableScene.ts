@@ -5,7 +5,8 @@ import { handWithDrawnLast } from '../components/play/playHelpers'
 import { TableAssets } from './tableAssets'
 import { HandRow } from './handRow'
 import { SeatPiles } from './seatPiles'
-import { SEAT_DEFS, SEAT_RADIUS, TABLE_SIZE } from './tableLayout'
+import { SEAT_DEFS, SEAT_RADIUS, TABLE_SIZE, HAND_Z, TILE_W, discardSlot } from './tableLayout'
+import { createEmblemTexture, createGlowTexture, type EmblemTone } from './tableTextures'
 
 export interface TableHighlightState {
   selectedTile: number | null
@@ -19,6 +20,24 @@ export interface TableHighlightState {
 const ZOOM_MAX = 2.6
 /** 推近后的最近相机距离，防止贴到桌面上 */
 const MIN_DIST = 7.5
+/** 最新弃牌浮标的悬停高度与上下浮动幅度 */
+const MARKER_BASE_Y = 1.0
+const MARKER_BOB = 0.06
+/** 座位状态文字（报听 / 庄 / 有豆 / 过水）：竖排文字贴图尺寸与摆放位置 */
+const EMBLEM_W = 0.46
+const EMBLEM_H = 0.69
+const EMBLEM_GAP = 0.14
+/** 上家 / 下家：悬在各自牌排外侧的高度 */
+const EMBLEM_Y = 1.5
+/** 对家：与手牌同一横带，贴在牌排左侧（本家视角），不占纵向空间 */
+const EMBLEM_TOP_Y = 0.78
+/** 徽记类型：顺序即手牌上方从左到右的排列 */
+const EMBLEM_SLOTS: Array<{ key: 'declaredTing' | 'isDealer' | 'hasPass' | 'passedWin'; text: string; tone: EmblemTone }> = [
+  { key: 'declaredTing', text: '报听', tone: 'gold' },
+  { key: 'isDealer', text: '庄', tone: 'red' },
+  { key: 'hasPass', text: '有豆', tone: 'jade' },
+  { key: 'passedWin', text: '过水', tone: 'slate' },
+]
 
 export class MahjongTableScene {
   private renderer: THREE.WebGLRenderer
@@ -55,6 +74,22 @@ export class MahjongTableScene {
   private assets: TableAssets
   private rows = new Map<number, HandRow>()
   private piles = new Map<number, SeatPiles>()
+  /** 浮在最新一张弃牌上方的金色浮标：让玩家一眼找到“当前打出的牌” */
+  private discardMarker: THREE.Group
+  private markerGem!: THREE.Mesh
+  private markerRing!: THREE.Mesh
+  private markerHalo!: THREE.Sprite
+  private markerHaloMat!: THREE.SpriteMaterial
+  private markerBob = 0
+  private markerMats: THREE.Material[] = []
+  private markerTextures: THREE.Texture[] = []
+  /** 三家手牌上方的状态徽记（报听 / 庄 / 有豆 / 过水） */
+  private emblemGroups = new Map<number, THREE.Group>()
+  private emblemKeys = new Map<number, string>()
+  private emblemMats = new Map<string, THREE.SpriteMaterial>()
+  private emblemTextures: THREE.Texture[] = []
+  private emblemBob = 0
+  private emblemActive = false
   private staticMats: THREE.Material[] = []
   private highlights: TableHighlightState = {
     selectedTile: null,
@@ -105,6 +140,7 @@ export class MahjongTableScene {
     pmrem.dispose()
 
     this.assets = new TableAssets(this.renderer)
+    this.discardMarker = this.buildDiscardMarker()
     this.buildStaticScene()
     const canvasEl = this.renderer.domElement
     canvasEl.addEventListener('pointerdown', this.onPointerDown)
@@ -178,6 +214,149 @@ export class MahjongTableScene {
     this.root.add(ring)
   }
 
+  /** 最新弃牌浮标：悬浮的金色菱形宝石 + 柔和光晕 + 细环，轻浮动自转，只标识位置不挡牌面 */
+  private buildDiscardMarker(): THREE.Group {
+    const group = new THREE.Group()
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xffe6a6,
+      emissive: 0xd4922a,
+      emissiveIntensity: 0.7,
+      roughness: 0.18,
+      metalness: 0.5,
+      flatShading: true,
+    })
+    this.markerMats.push(goldMat)
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), goldMat)
+    gem.scale.set(1, 1.7, 1)
+    this.markerGem = gem
+    group.add(gem)
+
+    const haloMat = new THREE.SpriteMaterial({
+      map: createGlowTexture(),
+      color: 0xffdf9a,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+    this.markerTextures.push(haloMat.map!)
+    this.markerMats.push(haloMat)
+    this.markerHaloMat = haloMat
+    const halo = new THREE.Sprite(haloMat)
+    halo.scale.set(0.95, 0.95, 1)
+    this.markerHalo = halo
+    group.add(halo)
+
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.018, 8, 36), goldMat)
+    ring.rotation.x = Math.PI / 2
+    this.markerRing = ring
+    group.add(ring)
+
+    group.visible = false
+    this.root.add(group)
+    return group
+  }
+
+  /** 取一张状态徽记的 Sprite 材质（同文案同色调复用贴图） */
+  private emblemMaterial(text: string, tone: EmblemTone): THREE.SpriteMaterial {
+    const key = `${text}:${tone}`
+    const cached = this.emblemMats.get(key)
+    if (cached) return cached
+    const tex = createEmblemTexture(text, tone)
+    this.emblemTextures.push(tex)
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })
+    this.emblemMats.set(key, mat)
+    return mat
+  }
+
+  /** 刷新三家手牌上方的状态徽记：悬在牌排上方，不遮牌面也不占屏幕角落 */
+  private updateEmblems(state: PlayStateView) {
+    this.emblemActive = false
+    for (let seat = 1; seat < 4; seat++) {
+      const p = state.players.find((x) => x.seat === seat)
+      const badges = p && state.phase !== 'settled' ? EMBLEM_SLOTS.filter((slot) => p[slot.key]) : []
+      const existing = this.emblemGroups.get(seat)
+      if (!badges.length) {
+        if (existing) existing.visible = false
+        this.emblemKeys.delete(seat)
+        continue
+      }
+      const topSeat = seat === 2
+      // 对家的位置跟手牌张数有关（手牌越短、留给副露的位置越多），手牌数变了也要重排
+      const key = `${topSeat ? p?.handCount ?? 0 : ''}|${badges.map((b) => b.text).join(',')}`
+      if (existing && existing.visible && this.emblemKeys.get(seat) === key) {
+        this.emblemActive = true
+        continue
+      }
+      let group = existing
+      if (!group) {
+        const def = SEAT_DEFS[seat]
+        group = new THREE.Group()
+        // 与座位同朝向：本地 x 就是手牌排的横向，z 轴指向玩家自己
+        group.position.set(def.dir[0] * SEAT_RADIUS, 0, def.dir[2] * SEAT_RADIUS)
+        group.rotation.y = def.yaw
+        this.root.add(group)
+        this.emblemGroups.set(seat, group)
+      }
+      group.clear()
+      const n = badges.length
+      if (topSeat) {
+        // 对家：紧贴手牌排左端（本家视角）横排，落在同一横带里，不占纵向空间；
+        // 对家本地 +x 经 180° 朝向对应本家视角左侧
+        const count = Math.max(1, p?.handCount ?? 1)
+        const handHalf = ((count - 1) / 2) * (TILE_W - 0.018) + TILE_W / 2
+        badges.forEach((slot, i) => {
+          const sprite = new THREE.Sprite(this.emblemMaterial(slot.text, slot.tone))
+          sprite.scale.set(EMBLEM_W, EMBLEM_H, 1)
+          sprite.position.set(
+            handHalf + 0.34 + EMBLEM_W / 2 + i * (EMBLEM_W + EMBLEM_GAP),
+            EMBLEM_TOP_Y,
+            HAND_Z + 0.05,
+          )
+          group.add(sprite)
+        })
+      } else {
+        badges.forEach((slot, i) => {
+          const sprite = new THREE.Sprite(this.emblemMaterial(slot.text, slot.tone))
+          sprite.scale.set(EMBLEM_W, EMBLEM_H, 1)
+          sprite.position.set(
+            (i - (n - 1) / 2) * (EMBLEM_W + EMBLEM_GAP),
+            EMBLEM_Y,
+            HAND_Z + 0.2,
+          )
+          group.add(sprite)
+        })
+      }
+      group.visible = true
+      this.emblemKeys.set(seat, key)
+      this.emblemActive = true
+    }
+  }
+
+  /** 把浮标挪到最新一张弃牌上方；最新弃牌已被碰 / 杠取走或已结算时隐藏 */
+  private updateDiscardMarker(state: PlayStateView) {
+    const marker = this.discardMarker
+    const last = state.recentDiscards[state.recentDiscards.length - 1]
+    if (!last || state.phase === 'settled') {
+      marker.visible = false
+      return
+    }
+    const player = state.players.find((p) => p.seat === last.seat)
+    const discards = player?.discards ?? []
+    const top = discards[discards.length - 1]
+    if (!player || !top || top.tile.index !== last.tile.index) {
+      marker.visible = false
+      return
+    }
+    const slot = discardSlot(discards.length - 1)
+    const def = SEAT_DEFS[last.seat]
+    const pos = new THREE.Vector3(slot.x, 0, slot.z)
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), def.yaw)
+      .add(new THREE.Vector3(def.dir[0] * SEAT_RADIUS, 0, def.dir[2] * SEAT_RADIUS))
+    marker.position.set(pos.x, MARKER_BASE_Y, pos.z)
+    marker.visible = true
+  }
+
   /** 增量更新：座位组与手牌对象常驻，只同步手牌张数 / 副露 / 牌河差异 */
   updateState(state: PlayStateView) {
     if (this.disposed) return
@@ -201,6 +380,8 @@ export class MahjongTableScene {
       row.sync(kinds, isSelf && drawn !== null)
       this.piles.get(seat)!.sync(p)
     }
+    this.updateDiscardMarker(state)
+    this.updateEmblems(state)
     this.applyHighlights()
     this.requestRender()
   }
@@ -226,7 +407,9 @@ export class MahjongTableScene {
         seat === 2 ? Math.PI : 0,
       ),
     )
-    this.piles.set(seat, new SeatPiles(seatGroup, assets))
+    // 对家的牌河与副露也水平调转 180°：牌面朝向本家，方便本家看牌；
+    // 对家副露改为摆在手牌侧边（与手牌同一横带），不占纵向空间
+    this.piles.set(seat, new SeatPiles(seatGroup, assets, seat === 2 ? Math.PI : 0, seat === 2))
   }
 
   setHighlights(next: TableHighlightState) {
@@ -417,6 +600,32 @@ export class MahjongTableScene {
       if (row.update(dt)) changed = true
     }
     if (changed) this.dirty = true
+    // 最新弃牌浮标：上下轻浮 + 宝石自转 + 光晕呼吸
+    if (this.discardMarker.visible) {
+      this.markerBob += dt
+      this.discardMarker.position.y = MARKER_BASE_Y + Math.sin(this.markerBob * 3.1) * MARKER_BOB
+      this.markerGem.rotation.y += dt * 1.8
+      const pulse = 0.5 + 0.5 * Math.sin(this.markerBob * 2.4)
+      const ringScale = 0.94 + pulse * 0.12
+      this.markerRing.scale.set(ringScale, ringScale, 1)
+      const haloScale = 0.78 + pulse * 0.3
+      this.markerHalo.scale.set(haloScale, haloScale, 1)
+      this.markerHaloMat.opacity = 0.3 + pulse * 0.3
+      this.dirty = true
+    }
+    // 状态文字：整排轻浮 + 逐个呼吸缩放
+    if (this.emblemActive) {
+      this.emblemBob += dt
+      for (const [seat, group] of this.emblemGroups) {
+        if (!group.visible) continue
+        group.position.y = Math.sin(this.emblemBob * 2.2 + seat * 1.3) * 0.045
+        group.children.forEach((child, idx) => {
+          const pulse = 1 + 0.05 * Math.sin(this.emblemBob * 2.6 + seat * 1.1 + idx * 0.9)
+          child.scale.set(EMBLEM_W * pulse, EMBLEM_H * pulse, 1)
+        })
+      }
+      this.dirty = true
+    }
     if (!this.dirty) return
     this.dirty = false
     this.renderer.render(this.scene, this.camera)
@@ -448,8 +657,8 @@ export class MahjongTableScene {
     // 取景采样点：近端手牌前缘（后仰后最靠近相机、画面最低点）、远端手牌顶边与左右立牌外沿；
     // 桌面四角不再入框，桌布铺满整屏（贴近实战牌桌的取景）
     const samples: THREE.Vector3[] = [
-      new THREE.Vector3(-4.95, 0.17, 6.57),
-      new THREE.Vector3(4.95, 0.17, 6.57),
+      new THREE.Vector3(-5.1, 0.17, 6.57),
+      new THREE.Vector3(5.1, 0.17, 6.57),
       new THREE.Vector3(-4.6, 0.98, -6.25),
       new THREE.Vector3(4.6, 0.98, -6.25),
       new THREE.Vector3(-6.28, 0.98, -4.5),
@@ -528,6 +737,10 @@ export class MahjongTableScene {
     })
     this.assets.dispose()
     for (const m of this.staticMats) m.dispose()
+    for (const m of this.markerMats) m.dispose()
+    for (const t of this.markerTextures) t.dispose()
+    for (const m of this.emblemMats.values()) m.dispose()
+    for (const t of this.emblemTextures) t.dispose()
     this.envRT.dispose()
     this.renderer.dispose()
     canvas.remove()

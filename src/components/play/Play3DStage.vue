@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import PlayTable3D from './PlayTable3D.vue'
-import TileFace from '../common/TileFace.vue'
 import PlayActionBar from './PlayActionBar.vue'
 import type {
   ActionOption,
   ActionPayload,
-  CoachOpponentReadView,
   PlayPlayerView,
   PlayStateView,
   TableReadView,
 } from '../../api'
-import { barWidth, dangerClass, latestDiscard } from './playHelpers'
+import { dangerClass } from './playHelpers'
 import { selectedRulesetDetail } from '../../composables/useRuleset'
 
 /** 鸡牌说明读当前规则预设（鸡番不是固定 1 / 2 番） */
@@ -29,9 +27,6 @@ const props = defineProps<{
   coachEnabled: boolean
   loading: boolean
   self: PlayPlayerView
-  right: PlayPlayerView
-  top: PlayPlayerView
-  left: PlayPlayerView
   settlement: boolean
   humanTurn: boolean
   tingOptions: ActionOption[]
@@ -49,23 +44,9 @@ const emit = defineEmits<{
   (e: 'update:tingMode', value: boolean): void
 }>()
 
-/** 各家牌河最后一张 + 本家刚摸进的那张：HUD 上直接给牌面，不用在牌堆里找 */
-const topLast = computed(() => latestDiscard(props.top))
-const leftLast = computed(() => latestDiscard(props.left))
-const rightLast = computed(() => latestDiscard(props.right))
 /** 双指放大的当前倍率，>1 时给一个可点的复位标签 */
 const zoom = ref(1)
 const tableRef = ref<InstanceType<typeof PlayTable3D> | null>(null)
-
-/** 读牌按座位索引：seat 1 下家 / 2 对家 / 3 上家（与本家 HUD 的方位一一对应） */
-const readBySeat = computed<Record<number, CoachOpponentReadView>>(() => {
-  const map: Record<number, CoachOpponentReadView> = {}
-  for (const o of props.tableRead?.opponents ?? []) map[o.seat] = o
-  return map
-})
-const topRead = computed(() => readBySeat.value[2] ?? null)
-const leftRead = computed(() => readBySeat.value[3] ?? null)
-const rightRead = computed(() => readBySeat.value[1] ?? null)
 
 /** 桌心胶囊：阶段 + 牌墙，悬浮说明给这一阶段该盯什么 */
 const stageLabel = computed(() => props.tableRead?.stageLabel ?? '')
@@ -74,20 +55,6 @@ const centerTitle = computed(() => {
   const focus = props.tableRead?.stageFocus
   return focus ? `${stageLabel.value}｜${focus}\n${wall}` : wall
 })
-
-/** 听牌分色条分档：≥80 红 / ≥55 橙 / ≥30 黄 / 其余灰（HUD 上比面板多一档黄，方便扫一眼） */
-function threatTier(score: number): string {
-  if (score >= 80) return 'threat--red'
-  if (score >= 55) return 'threat--orange'
-  if (score >= 30) return 'threat--yellow'
-  return 'threat--gray'
-}
-
-function threatTitle(o: CoachOpponentReadView): string {
-  return `${o.name}听牌可能 ${o.tenpaiScore}/100（${o.tenpaiLabel}）· 座位权重 ×${o.pressure.toFixed(
-    2,
-  )}：放铳给这家的代价系数`
-}
 
 /**
  * 本家手里最该防的 1～3 张：同种牌只记一次，按危险度降序。
@@ -126,7 +93,7 @@ const dangerTitle = computed(() => {
 </script>
 
 <template>
-  <div class="play3d-wrap" :class="{ 'play3d-wrap--danger': dangerTips.length > 0 }">
+  <div class="play3d-wrap">
     <PlayTable3D
       ref="tableRef"
       :state="state"
@@ -152,106 +119,6 @@ const dangerTitle = computed(() => {
       {{ zoom.toFixed(1) }}× 复位
     </button>
 
-    <!-- 座位 HUD（DOM 覆盖层，不参与 3D 拾取）：各家最新弃牌直接给牌面，金环呼吸点表示轮到谁 -->
-    <div class="seat-hud seat-hud--top" :class="{ 'seat-hud--active': state.current === 2 && !settlement }">
-      <div class="pseat-head">
-        <span class="pseat-name">对家</span>
-        <span v-if="top.isDealer" class="dealer-badge">庄</span>
-        <span v-if="top.declaredTing" class="tag tag--gold">报听</span>
-        <span v-if="top.hasPass" class="tag tag--green">有豆</span>
-        <span v-if="top.passedWin" class="tag tag--pass">过水</span>
-        <span class="muted">{{ top.handCount }} 张</span>
-        <span
-          v-if="topLast"
-          class="hud-latest"
-          :title="topLast.tsumogiri ? '摸切：摸来就打，手牌进度领先' : '手切：拆手里的牌打出'"
-        >
-          <span class="hud-latest-label">打出</span>
-          <TileFace
-            :index="topLast.tile.index"
-            :suit="topLast.tile.suit"
-            :rank="topLast.tile.rank"
-            size="xs"
-          />
-          <span v-if="topLast.tsumogiri" class="hud-tsumogiri">摸切</span>
-        </span>
-      </div>
-      <span v-if="topRead" class="threat-bar" :title="threatTitle(topRead)"
-        ><span
-          class="threat-fill"
-          :class="threatTier(topRead.tenpaiScore)"
-          :style="{ width: barWidth(topRead.tenpaiScore) }"
-        ></span
-      ></span>
-    </div>
-    <div class="seat-hud seat-hud--left" :class="{ 'seat-hud--active': state.current === 3 && !settlement }">
-      <div class="pseat-head pseat-head--wrap">
-        <span class="pseat-name">上家</span>
-        <span v-if="left.isDealer" class="dealer-badge">庄</span>
-        <span v-if="left.declaredTing" class="tag tag--gold">报听</span>
-        <span v-if="left.hasPass" class="tag tag--green">有豆</span>
-        <span v-if="left.passedWin" class="tag tag--pass">过水</span>
-        <span class="muted">{{ left.handCount }} 张</span>
-        <span
-          v-if="leftLast"
-          class="hud-latest"
-          :title="leftLast.tsumogiri ? '摸切：摸来就打，手牌进度领先' : '手切：拆手里的牌打出'"
-        >
-          <span class="hud-latest-label">打出</span>
-          <TileFace
-            :index="leftLast.tile.index"
-            :suit="leftLast.tile.suit"
-            :rank="leftLast.tile.rank"
-            size="xs"
-          />
-          <span v-if="leftLast.tsumogiri" class="hud-tsumogiri">摸切</span>
-        </span>
-      </div>
-      <span v-if="leftRead" class="threat-bar" :title="threatTitle(leftRead)"
-        ><span
-          class="threat-fill"
-          :class="threatTier(leftRead.tenpaiScore)"
-          :style="{ width: barWidth(leftRead.tenpaiScore) }"
-        ></span
-      ></span>
-    </div>
-    <div class="seat-hud seat-hud--right" :class="{ 'seat-hud--active': state.current === 1 && !settlement }">
-      <div class="pseat-head pseat-head--wrap">
-        <span class="pseat-name">下家</span>
-        <span v-if="right.isDealer" class="dealer-badge">庄</span>
-        <span v-if="right.declaredTing" class="tag tag--gold">报听</span>
-        <span v-if="right.hasPass" class="tag tag--green">有豆</span>
-        <span v-if="right.passedWin" class="tag tag--pass">过水</span>
-        <span class="muted">{{ right.handCount }} 张</span>
-        <span
-          v-if="rightLast"
-          class="hud-latest"
-          :title="rightLast.tsumogiri ? '摸切：摸来就打，手牌进度领先' : '手切：拆手里的牌打出'"
-        >
-          <span class="hud-latest-label">打出</span>
-          <TileFace
-            :index="rightLast.tile.index"
-            :suit="rightLast.tile.suit"
-            :rank="rightLast.tile.rank"
-            size="xs"
-          />
-          <span v-if="rightLast.tsumogiri" class="hud-tsumogiri">摸切</span>
-        </span>
-      </div>
-      <span v-if="rightRead" class="threat-bar" :title="threatTitle(rightRead)"
-        ><span
-          class="threat-fill"
-          :class="threatTier(rightRead.tenpaiScore)"
-          :style="{ width: barWidth(rightRead.tenpaiScore) }"
-        ></span
-      ></span>
-      <!-- 下家权重 1.15：紧接着就摸你打出的下一张，生张先给他最亏 -->
-      <span
-        v-if="rightRead && rightRead.pressure > 1.02"
-        class="threat-flag"
-        title="下家优先防：他紧接着摸你打出的下一张，点炮给他的概率与代价最高（座位权重 ×1.15）"
-      ></span>
-    </div>
     <!-- 决策条：浮在本家手牌正上方，碰 / 杠 / 胡 / 过 与打出确认都在牌眼前点 -->
     <PlayActionBar
       :human-turn="humanTurn"

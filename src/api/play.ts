@@ -143,9 +143,14 @@ export function getPlayState(): Promise<PlayStateView | null> {
   return invoke<PlayStateView | null>('get_play_state')
 }
 
-/** 本家执行动作（其后 Bot 自动推进） */
+/** 本家执行动作（其余座位由前端调 stepPlay 逐拍推进） */
 export function playAction(action: ActionPayload): Promise<PlayStateView> {
   return invoke<PlayStateView>('play_action', { action })
+}
+
+/** 让下一个 Bot 走一步（轮到本家 / 已结束时原样返回） */
+export function stepPlay(): Promise<PlayStateView> {
+  return invoke<PlayStateView>('step_play')
 }
 
 export interface ActionRecordView {

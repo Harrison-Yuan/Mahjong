@@ -108,3 +108,65 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, S, S)
   return new THREE.CanvasTexture(c)
 }
+
+export type EmblemTone = 'gold' | 'jade' | 'slate' | 'red'
+
+const EMBLEM_TONES: Record<EmblemTone, { light: string; ink: string; glow: string }> = {
+  gold: { light: '#fff4d2', ink: '#f4cd74', glow: 'rgba(255, 202, 96, 0.9)' },
+  jade: { light: '#e4fff3', ink: '#9fe4c0', glow: 'rgba(112, 230, 172, 0.85)' },
+  slate: { light: '#f0f7fc', ink: '#c4d3df', glow: 'rgba(168, 194, 218, 0.75)' },
+  red: { light: '#fff1e9', ink: '#ff9f8a', glow: 'rgba(255, 142, 120, 0.85)' },
+}
+
+/** 徽记贴图尺寸：竖排文字用的 2:3 画布（无底框，纯文字 + 辉光特效） */
+export const EMBLEM_TEX_W = 192
+export const EMBLEM_TEX_H = 288
+
+/**
+ * 座位状态文字贴图：不带边框/底板，直接是带辉光的楷体字（报听 / 庄 / 有豆 / 过水）。
+ * 悬在玩家手牌侧边，靠 3D 侧做呼吸浮动特效，不再是屏幕角落的提示栏。
+ */
+export function createEmblemTexture(label: string, tone: EmblemTone): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = EMBLEM_TEX_W
+  c.height = EMBLEM_TEX_H
+  const ctx = c.getContext('2d')!
+  const toneDef = EMBLEM_TONES[tone]
+  const cx = EMBLEM_TEX_W / 2
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const grad = ctx.createLinearGradient(0, 30, 0, EMBLEM_TEX_H - 30)
+  grad.addColorStop(0, toneDef.light)
+  grad.addColorStop(1, toneDef.ink)
+
+  const drawChar = (ch: string, y: number, size: number) => {
+    ctx.font = `900 ${size}px "Kaiti SC", "STKaiti", "KaiTi", "Songti SC", serif`
+    // 外发光两遍叠亮
+    ctx.shadowColor = toneDef.glow
+    ctx.shadowBlur = 30
+    ctx.fillStyle = toneDef.glow
+    ctx.fillText(ch, cx, y)
+    ctx.fillText(ch, cx, y)
+    // 字面渐变
+    ctx.shadowBlur = 12
+    ctx.fillStyle = grad
+    ctx.fillText(ch, cx, y)
+    // 收一道清晰的字边（无描边、纯亮度）
+    ctx.shadowBlur = 0
+    ctx.fillStyle = grad
+    ctx.fillText(ch, cx, y)
+  }
+
+  const chars = [...label]
+  if (chars.length <= 1) {
+    drawChar(chars[0] ?? '', EMBLEM_TEX_H / 2 + 4, 146)
+  } else {
+    drawChar(chars[0] ?? '', 88, 104)
+    drawChar(chars[1] ?? '', 200, 104)
+  }
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  return tex
+}

@@ -678,30 +678,28 @@ fn play_view_with_reveal(state: &TableState, reveal_all: bool) -> PlayStateView 
     }
 }
 
-/// 让 Bot 接管非本家回合，直到轮到本家或本局结束。
-fn advance_bots(state: &mut TableState) {
+/// 让一个 Bot 走一步（轮到本家或已结算时不动），推进成功返回 true。
+///
+/// 不在这里一口气跑完：由前端逐拍调用 `step_play`，在两拍之间留出停顿，
+/// 让玩家看清每一张弃牌（浮标跟着最新弃牌流动）。
+fn advance_one_bot(state: &mut TableState) -> bool {
+    if state.phase == Phase::Settled {
+        return false;
+    }
+    let Some(seat) = state.acting_seat() else {
+        return false;
+    };
+    if seat == Seat(0) {
+        return false;
+    }
     let rules = state.rules();
     let bot = ExpertBot::default();
-    let mut guard = 0;
-    while state.phase != Phase::Settled {
-        let Some(seat) = state.acting_seat() else {
-            break;
-        };
-        if seat == Seat(0) {
-            break;
-        }
-        let action = bot.choose(state, rules, seat);
-        if apply(state, rules, seat, action).is_err() {
-            break;
-        }
-        guard += 1;
-        if guard > 2000 {
-            break;
-        }
-    }
+    let action = bot.choose(state, rules, seat);
+    apply(state, rules, seat, action).is_ok()
 }
 
 /// 开一局对局演练（本家 vs 3 个专家级 Bot），`ruleset` 选择规则预设。
+/// 开局若轮到 Bot，由前端调用 `step_play` 逐拍推进。
 #[tauri::command]
 pub fn start_play(
     seed: Option<u64>,
@@ -710,8 +708,7 @@ pub fn start_play(
 ) -> PlayStateView {
     let seed = seed.unwrap_or_else(crate::generate_seed);
     let rules = crate::resolve_ruleset(ruleset.as_deref());
-    let mut table = start_hand(rules.id.as_str(), seed, None, 0);
-    advance_bots(&mut table);
+    let table = start_hand(rules.id.as_str(), seed, None, 0);
     let view = play_view(&table);
     *state.table.lock().expect("play mutex poisoned") = Some(table);
     view
@@ -728,7 +725,7 @@ pub fn get_play_state(state: State<'_, PlayState>) -> Option<PlayStateView> {
         .map(play_view)
 }
 
-/// 本家执行一个动作；随后由 Bot 自动推进其余座位。
+/// 本家执行一个动作；其余座位由前端调用 `step_play` 逐拍推进。
 #[tauri::command]
 pub fn play_action(action: Action, state: State<'_, PlayState>) -> Result<PlayStateView, String> {
     let mut guard = state.table.lock().expect("play mutex poisoned");
@@ -741,7 +738,15 @@ pub fn play_action(action: Action, state: State<'_, PlayState>) -> Result<PlaySt
     }
     let rules = table.rules();
     apply(table, rules, Seat(0), action).map_err(|e| e.to_string())?;
-    advance_bots(table);
+    Ok(play_view(table))
+}
+
+/// 让下一个 Bot 走一步并返回最新状态（轮到本家 / 已结束时原样返回）。
+#[tauri::command]
+pub fn step_play(state: State<'_, PlayState>) -> Result<PlayStateView, String> {
+    let mut guard = state.table.lock().expect("play mutex poisoned");
+    let table = guard.as_mut().ok_or_else(|| "尚未开局".to_string())?;
+    advance_one_bot(table);
     Ok(play_view(table))
 }
 

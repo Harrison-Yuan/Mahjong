@@ -3,9 +3,11 @@ import type { PlayPlayerView } from '../api'
 import type { TableAssets } from './tableAssets'
 import {
   FLAT_SCALE,
+  HAND_Z,
   MELD_SCALE,
   MELD_STEP,
   MELD_Z,
+  TILE_W,
   discardSlot,
   layoutFlat,
 } from './tableLayout'
@@ -22,6 +24,10 @@ export class SeatPiles {
   constructor(
     private seatGroup: THREE.Group,
     private assets: TableAssets,
+    /** 对家平放牌再水平调转 180°，让牌面朝本家、本家读得正 */
+    private flatYaw = 0,
+    /** 对家副露改为摆在手牌侧边（与手牌同一横带），不占纵向空间 */
+    private sideMelds = false,
   ) {
     seatGroup.add(this.meldGroup, this.discardGroup)
   }
@@ -33,11 +39,32 @@ export class SeatPiles {
   }
 
   private syncMelds(player: PlayPlayerView) {
-    const key = player.melds.map((m) => `${m.tile.index}:${m.isGang ? 4 : 3}`).join(',')
+    const meldsKey = player.melds.map((m) => `${m.tile.index}:${m.isGang ? 4 : 3}`).join(',')
+    // 侧边摆放时位置跟手牌张数有关（手牌越短、留给副露的位置越多）
+    const key = `${this.sideMelds ? player.handCount : ''}|${meldsKey}`
     if (key === this.meldKey) return
     this.meldKey = key
     this.meldGroup.clear()
     if (!player.melds.length) return
+    if (this.sideMelds) {
+      // 对家：副露贴在手牌右侧（本家视角）横排，与手牌同一横带，不占纵向空间；
+      // 对家本地 -x 经 180° 朝向对应本家视角右侧
+      const count = Math.max(1, player.handCount)
+      const handHalf = ((count - 1) / 2) * (TILE_W - 0.018) + TILE_W / 2
+      let col = 0
+      for (const m of player.melds) {
+        const n = m.isGang ? 4 : 3
+        for (let j = 0; j < n; j++) {
+          const tile = this.assets.makeTile(m.tile.index, false).group
+          layoutFlat(tile, MELD_SCALE, this.flatYaw)
+          tile.position.x = -(handHalf + 0.34 + MELD_STEP / 2 + col * MELD_STEP)
+          tile.position.z = HAND_Z
+          this.meldGroup.add(tile)
+          col += 1
+        }
+      }
+      return
+    }
     let totalCols = 0
     for (const m of player.melds) totalCols += m.isGang ? 4 : 3
     const startX = -((totalCols - 1) * MELD_STEP) / 2
@@ -46,7 +73,7 @@ export class SeatPiles {
       const n = m.isGang ? 4 : 3
       for (let j = 0; j < n; j++) {
         const tile = this.assets.makeTile(m.tile.index, false).group
-        layoutFlat(tile, MELD_SCALE)
+        layoutFlat(tile, MELD_SCALE, this.flatYaw)
         tile.position.x = startX + col * MELD_STEP
         tile.position.z = MELD_Z
         this.meldGroup.add(tile)
@@ -66,7 +93,7 @@ export class SeatPiles {
     for (let idx = this.discardCount; idx < n; idx++) {
       const d = player.discards[idx]
       const tile = this.assets.makeTile(d.tile.index, false, false).group
-      layoutFlat(tile, FLAT_SCALE)
+      layoutFlat(tile, FLAT_SCALE, this.flatYaw)
       const pos = discardSlot(idx)
       tile.position.x = pos.x
       tile.position.z = pos.z

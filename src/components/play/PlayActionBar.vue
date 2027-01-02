@@ -90,11 +90,6 @@ function actionButtonClass(type: string): string {
       >
         {{ o.label }}<kbd v-if="o.type !== 'declare_ting'" class="kbd">Enter</kbd>
       </button>
-
-      <span v-if="discardOptions.length > 1 && !selectedOptions.length" class="hint">
-        点手牌抬起 · 再点一次打出<span class="kbd-strip">（<kbd class="kbd">←</kbd>
-        <kbd class="kbd">→</kbd> 移牌 · <kbd class="kbd">Enter</kbd> 打出）</span>
-      </span>
     </div>
   </div>
 </template>

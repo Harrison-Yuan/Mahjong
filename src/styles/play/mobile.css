@@ -8,54 +8,6 @@
     border-radius: 14px;
   }
 
-  .seat-hud {
-    padding: 3px 6px;
-  }
-
-  .seat-hud .pseat-head {
-    font-size: 10.5px;
-    gap: 4px;
-  }
-
-  .seat-hud .muted {
-    font-size: 10px;
-  }
-
-  /* 三家提示栏并排收到顶部，让开左右两排立牌；窄屏靠换行消化标签 */
-  .seat-hud--top {
-    top: 8px;
-    max-width: 36%;
-  }
-
-  .seat-hud--left,
-  .seat-hud--right {
-    top: 8px;
-    max-width: 29%;
-  }
-
-  .seat-hud--left {
-    left: 8px;
-  }
-
-  .seat-hud--right {
-    right: 8px;
-  }
-
-  /* 手机上“最新一手”标签收紧，牌面仍要一眼可辨 */
-  .seat-hud .hud-latest {
-    padding: 1px 5px 1px 2px;
-    gap: 3px;
-  }
-
-  .seat-hud .hud-latest-label {
-    font-size: 9.5px;
-  }
-
-  .seat-hud .hud-tsumogiri {
-    font-size: 9px;
-    padding: 0 4px;
-  }
-
   /* 竖屏下盘心只有 ~55px 宽，单行标签放不下，挪到手牌下方的空桌布带上 */
   .center-hud {
     top: auto;
@@ -74,12 +26,11 @@
     font-size: 14px;
   }
 
-  /* 竖屏底部三行（本家胶囊 / 决策字标 / 桌心胶囊）已经排满，
-     危险牌条与桌心胶囊共用 82px 那条空桌布带：胶囊让到左边，提示条贴右边 */
+  /* 竖屏本家手牌带在底部约 26~35%，危险牌条浮在手牌上沿之上、贴右侧，不压牌面 */
   .danger-strip {
     left: auto;
     right: 8px;
-    bottom: 82px;
+    bottom: 36%;
     gap: 4px;
     padding: 1px 7px;
     font-size: 10.5px;
@@ -102,13 +53,6 @@
 
   .danger-tip b {
     font-size: 11.5px;
-  }
-
-  .play3d-wrap--danger .center-hud {
-    left: 8px;
-    transform: none;
-    max-width: 50%;
-    overflow: hidden;
   }
 
   /* 高频优先：牌桌与结算在前，教练深度内容在后 */
@@ -176,11 +120,6 @@
 
   .hand-actions .act-btn--ghost {
     font-size: 16px;
-  }
-
-  /* 手机上牌面本身就小，操作提示让位给动作字 */
-  .hand-actions .hint {
-    display: none;
   }
 
   .hand-actions .ting-bar {
