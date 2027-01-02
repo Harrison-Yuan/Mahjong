@@ -312,11 +312,71 @@
   .learn .variant-stance {
     max-width: 100%;
   }
+  /* 复合形四角色 / 图鉴（§3.7~§3.9 新增）：窄屏换行、收紧内边距、加大点按区 */
+  .learn .role-card {
+    padding: 10px;
+  }
+  .learn .role-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .learn .role-anchors {
+    gap: 4px;
+  }
+  .learn .shape-group {
+    padding: 9px 10px;
+  }
+  .learn .shape-group-head {
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .learn .shape-group-head .muted {
+    flex-basis: 100%;
+  }
+  .learn .shape-occ {
+    font-size: 11px;
+    padding: 1px 6px;
+  }
+  .learn .shape-sorter {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .learn .sorter-btn {
+    min-height: 36px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+  }
   .learn .shape-card {
     flex-wrap: wrap;
+    padding: 9px 10px;
   }
-  .learn .shape-card .pattern-summary {
-    flex-basis: 100%;
+  .learn .shape-body {
+    flex: 1 1 100%;
+  }
+  .learn .shape-meta {
+    font-size: 11px;
+  }
+  /* 听牌三口径（§3.9 新增）：口径卡单列收紧，6 列表格可横向滑动 */
+  .learn .compare-card {
+    padding: 11px 12px;
+  }
+  .learn .compare-card h4 {
+    margin-bottom: 8px;
+    font-size: 13px;
+  }
+  .learn .compare-metrics {
+    gap: 12px;
+  }
+  .learn .metric-value {
+    font-size: 18px;
+  }
+  .learn .wait-truth .stats-note {
+    font-size: 11.5px;
+  }
+  .learn .data-table th, .learn .data-table td {
+    padding: 7px 9px;
+    font-size: 12px;
   }
   .learn .table-wrap {
     -webkit-overflow-scrolling: touch;

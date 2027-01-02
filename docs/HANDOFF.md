@@ -451,6 +451,9 @@ peakRank / demoteInDays / season / seasonHistory   // 新增导出
   「账面枚数 ×0.58 才是墙内真值（详见系统教学 → 听牌）」。
 - 测试：新增 `compound_shape_notes_carry_role_and_block_full_lesson`（6 块题面里 357 必须带「块数已满 / 进张多 ≠ 更快」、
   双对子替补形带「从它拆起」；3 面子 + 245 未满时只提示「块数没满」）。既有 3 条 note 测试用 `contains` 不受前缀影响。
+- 移动端自适应（`view-3.css` 的 `max-width: 720px`）：角色卡头可换行、图鉴分组头的徽标换行且「N 档 / M 个点位」独占一行、
+  排序按钮加大触控面积并允许换行、图鉴卡片改为牌列在上 / 说明整行在下（`.shape-body` 满宽）、听牌三口径的口径卡收紧字号内边距、
+  学习页数据表统一下调内边距与字号（长表继续靠 `.table-wrap` 横向滑动）；新增区块加 `.wait-truth` 类便于定点调整。
 - 验证：`cargo test --release -p mahjong-core --lib` → **161 passed**；`cargo check -p mahjong-app` 通过；`pnpm build`（vue-tsc + vite）通过。
 
 ---

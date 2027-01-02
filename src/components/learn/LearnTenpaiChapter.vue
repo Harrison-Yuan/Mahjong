@@ -83,7 +83,7 @@ const eightTileRow = computed(() => wt.value.buckets.find((b) => b.label === '�
     </div>
   </section>
 
-  <section class="stats-card">
+  <section class="stats-card wait-truth">
     <h3 class="block-title">账面 4 张 ≠ 墙里 4 张：下叫后的进张就是和牌张</h3>
     <p class="tenpai-intro">
       听牌之后，每一张有效进张都是直接的和牌张——「进张多」就直接等于「自摸机会大」，权重比没听牌时高得多。
