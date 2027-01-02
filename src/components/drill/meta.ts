@@ -1,4 +1,4 @@
-import type { DrillKindKey, TileSuit } from '../../api'
+import type { DrillKindKey, FanRuleView, RuleDetailView, TileSuit } from '../../api'
 
 /** 看向听题的选项 */
 export const SHANTEN_OPTIONS = [
@@ -9,13 +9,22 @@ export const SHANTEN_OPTIONS = [
   { bucket: 4, label: '4 向听以上', desc: '离听牌较远' },
 ]
 
-/** 做牌路线选项：顺序与核心 RouteKind::ALL 一致 */
-export const ROUTE_OPTIONS = [
-  { idx: 0, key: 'ping_hu', label: '平胡速攻', desc: '最快听牌 · 1 番' },
-  { idx: 1, key: 'qi_dui', label: '七对', desc: '7 个对子 · 10 番' },
-  { idx: 2, key: 'da_dui_zi', label: '大对子', desc: '4 刻 + 将 · 5 番' },
-  { idx: 3, key: 'qing_yi_se', label: '清一色', desc: '全同花色 · 10 番' },
-]
+/** 做牌路线选项：顺序与核心 RouteKind::ALL 一致；番值读当前规则预设 */
+export function buildRouteOptions(
+  detail: RuleDetailView | null,
+): Array<{ idx: number; key: string; label: string; desc: string }> {
+  const fan = (id: string) => detail?.fans.find((f) => f.id === id)?.value
+  const fanText = (id: string, fallback: string) => {
+    const v = fan(id)
+    return v === undefined ? fallback : `${v} 番`
+  }
+  return [
+    { idx: 0, key: 'ping_hu', label: '平胡速攻', desc: `最快听牌 · ${fanText('ping_hu', '—')}` },
+    { idx: 1, key: 'qi_dui', label: '七对', desc: `7 个对子 · ${fanText('qi_dui', '—')}` },
+    { idx: 2, key: 'da_dui_zi', label: '大对子', desc: `4 刻 + 将 · ${fanText('da_dui_zi', '—')}` },
+    { idx: 3, key: 'qing_yi_se', label: '清一色', desc: `全同花色 · ${fanText('qing_yi_se', '—')}` },
+  ]
+}
 
 /** 27 种数牌（万 / 筒 / 条），听口题用来点选和牌张 */
 export const WAIT_TILES = Array.from({ length: 27 }, (_, index) => ({
@@ -59,7 +68,24 @@ export interface DrillMeta {
 }
 
 // 按学习成长路径排序：看懂结构 → 算清进张 → 切牌决策 → 认听口 → 选路线 → 算番门槛 → 读对手 → 防守收手
-export const DRILL_META: DrillMeta[] = [
+// 规则相关数字 / 开关从当前规则预设读取，不再写死成「≥5 番」「鸡牌 1/2 番」。
+export function buildDrillMeta(detail: RuleDetailView | null): DrillMeta[] {
+  const fanValue = (id: string): number | undefined =>
+    detail?.fans.find((f: FanRuleView) => f.id === id)?.value
+  const fanText = (id: string, fallback: string) => {
+    const v = fanValue(id)
+    return v === undefined ? fallback : `${v}`
+  }
+  const gate = detail?.winGate.minFanByDiscard ?? 0
+  const selfGate = detail?.winGate.minFanBySelfDraw ?? 1
+  const passGate = detail?.requiresPassForRon ?? false
+  const gangPass = detail?.gangGrantsPass ?? false
+  const hasChicken = detail?.hasChicken ?? false
+  const chicken = detail?.chicken
+  const additiveText = (detail?.additives ?? [])
+    .map((a) => `${a.name} +${a.value}`)
+    .join('、')
+  return [
   {
     key: 'shanten',
     tab: '看向听数',
@@ -109,7 +135,7 @@ export const DRILL_META: DrillMeta[] = [
     title: '第二步：算清有效牌（进张数）',
     goal: '打掉一张后，还剩多少张牌能让向听降低（摸到就能少一步的牌）。',
     meaning:
-      '同样是 1 向听，进张 8 张和 4 张的和牌速度差一倍。捉鸡独胜制下先胡就是赢家，进张数直接决定谁先下叫、谁先自摸。',
+      '同样是 1 向听，进张 8 张和 4 张的和牌速度差一倍。先胡就是赢家，进张数直接决定谁先下叫、谁先自摸。',
     methodTitle: '数进张：写下要摸的牌，再数还剩几张',
     formula: '进张 = Σ（每种要摸的牌）(4 − 已见张数)',
     steps: [
@@ -150,8 +176,9 @@ export const DRILL_META: DrillMeta[] = [
     tab: '快速下叫（选弃牌）',
     title: '第三步：把向听和进张合成切牌决策',
     goal: '先保证打完后向听最小；同向听时，选进张最多的那一张。',
-    meaning:
-      '一局里你做得最多的决定就是打哪张。切牌正确率决定下叫速度，也决定会不会把幺鸡、乌骨鸡或手里的豆牌打出去。',
+    meaning: `一局里你做得最多的决定就是打哪张。切牌正确率决定下叫速度${
+      hasChicken ? '，也决定会不会把幺鸡、乌骨鸡或手里的豆牌打出去' : ''
+    }。`,
     methodTitle: '选弃牌：先别退步，再挑进张多的',
     formula: '最优 = 向听不退步 → 进张最多 → 牌形最好；能拆 6 块就先拆最差的富余块',
     steps: [
@@ -186,15 +213,29 @@ export const DRILL_META: DrillMeta[] = [
       { shape: '连形 2345、3456', tiles: '别拆', count: '拆一次少掉六七张进张' },
       { shape: '能拆 6 块（搭子过剩）', tiles: '先拆最差的富余块', count: '它不降向听、也不计进张' },
       { shape: '两块一样差', tiles: '拆重叠等张多的那块', count: '同一张牌被两处等只算一副' },
-      { shape: '四张一样的牌', tiles: '留着杠', count: '拿豆 = 通行证，还能抬番' },
-      { shape: '幺鸡 / 乌骨鸡相关牌', tiles: '速度一样时留住', count: '算番和捉鸡都要用它' },
+      { shape: '四张一样的牌', tiles: '留着杠', count: gangPass ? '拿豆 = 通行证，还能抬番' : '杠分 + 抬番' },
+      ...(hasChicken && chicken
+        ? [
+            {
+              shape: '幺鸡 / 乌骨鸡相关牌',
+              tiles: '速度一样时留住',
+              count: `听后算番：${chicken.yaojiFan} / ${chicken.wugujiFan} 番每张`,
+            },
+          ]
+        : []),
     ],
     notes: [
       '拆连形（2345、445）等于砍掉一批进张，优先拆别处的浮牌，别动它。',
       '搭子过剩（6 块以上）时，第 6 块的等张摸到了也不降向听——它不算进张，所以别为它放弃好形。',
       '拆富余块要连牌拆干净：留 12条 的 2条 只是孤张，一般先打 1条，保住 2条 的靠张弹性。',
-      '幺鸡、乌骨鸡、能成杠的牌在捉鸡里另有价值：速度一样时优先留住。',
-      '无豆时平胡只能自摸：进张接近时，宁肯保留能凑大对子 / 七对的牌形，换一张能点胡的资格。',
+      ...(hasChicken && chicken
+        ? [
+            `幺鸡、乌骨鸡、能成杠的牌在本玩法另有价值（鸡牌 ${chicken.yaojiFan} / ${chicken.wugujiFan} 番每张）：速度一样时优先留住。`,
+          ]
+        : []),
+      passGate
+        ? `无豆时平胡只能自摸：进张接近时，宁肯保留能凑大对子 / 七对的牌形，换一张能点胡的资格（门槛 ≥${gate} 番）。`
+        : `点胡需达到 ≥${gate} 番门槛：进张接近时，优先保留能凑够门槛的牌形。`,
     ],
   },
   {
@@ -202,8 +243,9 @@ export const DRILL_META: DrillMeta[] = [
     tab: '听口识别',
     title: '第四步：认全听口与和牌张',
     goal: '识别两面、双碰、嵌张、边张、单钓，以及三面 / 四面多面听。',
-    meaning:
-      '漏听一张就漏一次和牌机会；多面听（如 23456 听 1 / 4 / 7）能让和牌概率翻几倍。捉鸡里下叫还直接决定鸡分与查叫收入。',
+    meaning: `漏听一张就漏一次和牌机会；多面听（如 23456 听 1 / 4 / 7）能让和牌概率翻几倍。${
+      hasChicken ? '下叫还直接决定鸡分与查叫收入。' : '下叫还直接决定查叫收入。'
+    }`,
     methodTitle: '认听口：先找落单的位置，再逐个写补牌',
     formula: '听口 = 每处没配完的位置各写一遍再去重；和牌机会 = Σ（4 − 已见张数）',
     steps: [
@@ -238,7 +280,7 @@ export const DRILL_META: DrillMeta[] = [
     notes: [
       '只报一个听口多半是漏了：先假设“至少两种”，再回头找第二种。',
       '你要的和牌张可能已经快没了：桌上出现 3 张，等于听死牌，宁可改听。',
-      '听口多≠一定能胡，无豆时还要看番数够不够点胡门槛。',
+      `听口多≠一定能胡，还要看番数够不够点胡门槛（≥${gate} 番）。`,
     ],
   },
   {
@@ -282,18 +324,21 @@ export const DRILL_META: DrillMeta[] = [
     notes: [
       '已有 6 对才真算在做七对，5 对只是顺路；6 对听牌时才是真的独钓第 7 对。',
       '碰牌让大对子更快成型，和速度不冲突，别为“留着对子”拒绝碰。',
-      '独胜制快一步的价值常常高于多几番：先下叫还能保听、拿鸡分和查叫收入。',
+      `快一步的价值常常高于多几番：先下叫还能保听${hasChicken ? '、拿鸡分' : ''}和查叫收入。`,
     ],
   },
   {
     key: 'fan',
     tab: '算番门槛',
-    title: '第六步：算番数与通行证门槛',
-    goal: '算出这手牌的番数，并判断无豆点胡是否达到 ≥5 番门槛。',
-    meaning:
-      '捉鸡的通行证规则：没豆时平胡只能自摸、≥5 番才能接炮；有豆点胡不限番。算不清番数就会错过该点胡的牌，或白白放弃自摸。',
+    title: `第六步：算番数与${passGate ? '通行证' : '点胡'}门槛`,
+    goal: `算出这手牌的番数，并判断${passGate ? '无豆点胡' : '点胡'}是否达到 ≥${gate} 番门槛。`,
+    meaning: passGate
+      ? gangPass
+        ? `本玩法的通行证规则：没豆时平胡只能自摸、≥${gate} 番才能接炮；有豆点胡不限番。算不清番数就会错过该点胡的牌，或白白放弃自摸。`
+        : `本玩法的点胡门槛：点胡需 ≥${gate} 番，自摸需 ≥${selfGate} 番。算不清番数就会错过该点胡的牌。`
+      : `本玩法以番数结算：算不清番数就不知道这手值多少分。`,
     methodTitle: '算番：挑最高的一个名目，再累加小项，最后比门槛',
-    formula: '总番 = 名目番值（合成一条，不重复加）+ 小项番值；无豆点胡要 ≥5 番',
+    formula: `总番 = 名目番值（合成一条，不重复加）+ 小项番值；点胡需 ≥${gate} 番`,
     steps: [
       {
         head: '先把这手牌说成一个名字',
@@ -309,25 +354,42 @@ export const DRILL_META: DrillMeta[] = [
       },
       {
         head: '逐条加小项，再比门槛',
-        body: '自摸、杠上开花、杠上炮、抢杠胡、海底捞月、河底捞鱼、每连一庄各 ＋1，首巡报听 ＋10。加完对照：没豆点胡要 ≥5 番才够，不够只能自摸；有豆或已报听点胡不限番，自摸永远不限番。',
+        body: `${additiveText ? `小项（${additiveText}）逐条加。` : ''}加完对照：点胡要 ≥${gate} 番才够、自摸要 ≥${selfGate} 番${
+          passGate ? `；${gangPass ? '有豆（任意杠）或' : ''}已报听点胡不限番` : ''
+        }。`,
       },
     ],
-    example:
-      '例：四组刻子 ＋ 将，全同一花色 → 合成清大对 15 番（不再叠清一色 10 ＋ 大对子 5）；再加自摸 ＋1 = 16 番，无豆也够点胡。',
+    example: `例：四组刻子 ＋ 将，全同一花色 → 合成清大对 ${fanText('qing_da_dui', '—')} 番（不再叠清一色 ${fanText('qing_yi_se', '—')} ＋ 大对子 ${fanText('da_dui_zi', '—')}）；再加自摸 ＋${
+      detail?.additives.find((a) => a.id === 'zi_mo')?.value ?? 0
+    } = ${(fanValue('qing_da_dui') ?? 0) + (detail?.additives.find((a) => a.id === 'zi_mo')?.value ?? 0)} 番。`,
     quickRefHead: ['名目', '怎么认', '番数'],
     quickRef: [
-      { shape: '平胡', tiles: '四组顺子 ＋ 将，没有别的名字', count: '1 番' },
-      { shape: '大对子', tiles: '四组刻子（碰 / 杠也算）＋ 将', count: '5 番' },
-      { shape: '七对 / 清一色 / 单钓', tiles: '七个对子 / 全同一花色 / 只剩一张作将', count: '10 番' },
-      { shape: '清大对', tiles: '清一色 ＋ 大对子', count: '15 番' },
-      { shape: '清七对 / 龙七对 / 清单钓 / 地龙 / 地胡', tiles: '两个特征合成一条；地龙 = 暗手藏一组四张没杠，地胡 = 闲家首巡自摸', count: '20 番' },
-      { shape: '清龙背 / 双地龙 / 天胡', tiles: '清一色 ＋ 龙七对 / 两组四张没杠 / 庄家起手即和', count: '30 番' },
-      { shape: '三地龙', tiles: '暗手三组四张没杠', count: '40 番' },
+      { shape: '平胡', tiles: '四组顺子 ＋ 将，没有别的名字', count: `${fanText('ping_hu', '—')} 番` },
+      { shape: '大对子', tiles: '四组刻子（碰 / 杠也算）＋ 将', count: `${fanText('da_dui_zi', '—')} 番` },
+      {
+        shape: '七对 / 清一色 / 单钓',
+        tiles: '七个对子 / 全同一花色 / 只剩一张作将',
+        count: `七对 ${fanText('qi_dui', '—')} / 清一色 ${fanText('qing_yi_se', '—')} / 单钓 ${fanText('dan_diao', '—')}`,
+      },
+      { shape: '清大对', tiles: '清一色 ＋ 大对子', count: `${fanText('qing_da_dui', '—')} 番` },
+      {
+        shape: '清七对 / 龙七对 / 清单钓 / 地龙 / 地胡',
+        tiles: '两个特征合成一条；地龙 = 暗手藏一组四张没杠，地胡 = 闲家首巡自摸',
+        count: `清七对 ${fanText('qing_qi_dui', '—')} / 龙七对 ${fanText('long_qi_dui', '—')} / 地龙 ${fanText('di_long', '—')} / 地胡 ${fanText('di_hu', '—')}`,
+      },
+      {
+        shape: '清龙背 / 双地龙 / 天胡',
+        tiles: '清一色 ＋ 龙七对 / 两组四张没杠 / 庄家起手即和',
+        count: `清龙背 ${fanText('qing_long_qi_dui', '—')} / 双地龙 ${fanText('shuang_di_long', '—')} / 天胡 ${fanText('tian_hu', '—')}`,
+      },
+      { shape: '三地龙', tiles: '暗手三组四张没杠', count: `${fanText('san_di_long', '—')} 番` },
     ],
     notes: [
-      '大对子自己就 5 番，是无豆时最省事的“可点胡”牌型；平胡 1 番无豆只能自摸。',
-      '暗手四张一样没杠（四归一）能把番抬到 20 起；杠出去只换豆，先比哪个更值。',
-      '故意单钓换 10 番，代价是把和牌张压到一种，通常不划算。',
+      `大对子自己就 ${fanText('da_dui_zi', '—')} 番${
+        passGate && (fanValue('da_dui_zi') ?? 0) >= gate ? '，是无豆时最省事的“可点胡”牌型' : ''
+      }；平胡 ${fanText('ping_hu', '—')} 番。`,
+      '暗手四张一样没杠（四归一）能把番抬高一档；杠出去只换豆，先比哪个更值。',
+      `故意单钓换 ${fanText('dan_diao', '—')} 番，代价是把和牌张压到一种，通常不划算。`,
     ],
   },
   {
@@ -338,7 +400,7 @@ export const DRILL_META: DrillMeta[] = [
     meaning:
       '中盘后放炮一次可能输掉整局（热炮还会全烧），读不准对手进度就不知道何时收手、该打哪张熟张。这是从“会打自己的牌”到“能赢牌局”的分水岭。',
     methodTitle: '读牌：三眼看谁最快',
-    formula: '危险度 = 副露组数 ＋ 缺了一门 ＋ 突打生张 ＋ 已报听 / 有豆',
+    formula: `危险度 = 副露组数 ＋ 缺了一门 ＋ 突打生张 ＋ 已报听${passGate ? ' / 有豆' : ''}`,
     steps: [
       {
         head: '数副露',
@@ -354,7 +416,7 @@ export const DRILL_META: DrillMeta[] = [
       },
       {
         head: '用两个硬信息定优先级',
-        body: '已报听 = 一定听牌，先防他；有豆 = 平胡也能点胡你。三家接近时，选副露最多、缺色最明显、刚打生张的那一家。',
+        body: `已报听 = 一定听牌，先防他；${passGate ? '有豆 = 平胡也能点胡你。' : ''}三家接近时，选副露最多、缺色最明显、刚打生张的那一家。`,
       },
     ],
     example:
@@ -366,11 +428,15 @@ export const DRILL_META: DrillMeta[] = [
       { shape: '牌河缺一门', tiles: '在收那一门做清一色', count: '那一门当生张扣住' },
       { shape: '开局就丢中张', tiles: '手牌已成型', count: '按已听牌的强度对待' },
       { shape: '中盘后改打生张', tiles: '常常刚听牌', count: '立刻改打熟张收手' },
-      { shape: '已报听 / 有豆', tiles: '明牌信息', count: '报听必听牌；有豆平胡也能点胡' },
+      {
+        shape: passGate ? '已报听 / 有豆' : '已报听',
+        tiles: '明牌信息',
+        count: passGate ? '报听必听牌；有豆平胡也能点胡' : '报听必听牌，优先打他现物',
+      },
     ],
     notes: [
       '副露多不等于牌好，只代表他离听牌近：防的是放炮，不是牌值。',
-      '有豆的对手不设点胡门槛，比没豆的同进度对手更危险。',
+      ...(passGate ? ['有豆的对手不设点胡门槛，比没豆的同进度对手更危险。'] : []),
       '这题作答后会翻开三家真实手牌：对照自己的判断，看漏了哪一眼。',
     ],
   },
@@ -380,7 +446,7 @@ export const DRILL_META: DrillMeta[] = [
     title: '第八步：按阶段和三家威胁决定该防谁',
     goal: '在中盘 / 末盘里选出危险度最低的弃牌，并判断什么时候该退一步向听换安全牌。',
     meaning:
-      '捉鸡的结算结构是：点胡只赔给一家（×1），别人自摸时三家各赔（×2）。而且平均 9.1 手就终局、报听仅 0.03 次／局——真正决定净分的是谁先下叫，不是每张牌都拆牌防守：实测关掉防守权重每局反而多赢约 0.5 分（30000 对配对局，t=6.24）。防守要做的是按威胁定价、别为一张小概率危险的牌白白退向听。',
+      '结算结构是：点胡只赔给一家（×1），别人自摸时三家各赔（×2）。真正决定净分的是谁先下叫，不是每张牌都拆牌防守：默认预设实测关掉防守权重每局反而多赢约 0.5 分（30000 对配对局，t=6.24）。防守要做的是按威胁定价、别为一张小概率危险的牌白白退向听。',
     methodTitle: '选防守牌：先定阶段，再定该防谁',
     formula:
       '危险度 = 牌面基线（中张最贵）× 该家听牌概率 × 座位权重（下家 1.15 / 对家 1.0 / 上家 0.9）；该家的现物按 0.45 折算（不是绝对安全）',
@@ -395,7 +461,7 @@ export const DRILL_META: DrillMeta[] = [
       },
       {
         head: '圈现物（点铳率仍非零）',
-        body: '那一家牌河里出现过的牌（现物）明显更安全：实测现物／生张放铳率比约 0.28～0.55，模型按 0.45 折算。捉鸡没有振听限制，赢家自己丢过的牌照样能和，所以现物不是 100% 安全。',
+        body: '那一家牌河里出现过的牌（现物）明显更安全：实测现物／生张放铳率比约 0.28～0.55，模型按 0.45 折算。本玩法没有振听限制，赢家自己丢过的牌照样能和，所以现物不是 100% 安全。',
       },
       {
         head: '给生张定价',
@@ -412,7 +478,9 @@ export const DRILL_META: DrillMeta[] = [
     quickRef: [
       { shape: '已报听', tiles: '一定听牌，且报听番值很高', count: '只打他的现物，宁可退一步向听' },
       { shape: '三组副露', tiles: '听牌分 72 上下', count: '他缺的那一门当雷区绕开' },
-      { shape: '有豆（通行证）', tiles: '低番也能点胡', count: '不能赌他胡不大，该防就防' },
+      ...(passGate
+        ? [{ shape: '有豆（通行证）', tiles: '低番也能点胡', count: '不能赌他胡不大，该防就防' }]
+        : []),
       { shape: '牌河缺一门', tiles: '很可能在收这一门', count: '这一门的生张别先打' },
       { shape: '三家都打过的牌', tiles: '全场现物', count: '末盘的默认安全牌' },
       { shape: '对手摸切', tiles: '手牌没改善', count: '威胁没有立刻上升，可继续推进' },
@@ -424,6 +492,8 @@ export const DRILL_META: DrillMeta[] = [
       '防守强度随牌墙加深：引擎里的防守权重从中盘约 0.10 涨到末盘约 0.16，有人报听直接跳到 0.22。',
     ],
   },
-]
+  ]
+}
 
-export const DRILL_KINDS: DrillKindKey[] = DRILL_META.map((m) => m.key)
+/** 题型顺序与 DRILL_META 一致；用于进度统计，不随规则预设变化 */
+export const DRILL_KINDS: DrillKindKey[] = buildDrillMeta(null).map((m) => m.key)

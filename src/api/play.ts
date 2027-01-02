@@ -130,9 +130,12 @@ export interface FanCatalogView {
   gang: Record<string, number | boolean>
 }
 
-/** 开一局对局演练（本家 vs 3 个专家级 Bot：全牌池进张 + 防守 + 报听） */
-export function startPlay(seed?: number | null): Promise<PlayStateView> {
-  return invoke<PlayStateView>('start_play', { seed: seed ?? null })
+/** 开一局对局演练（本家 vs 3 个专家级 Bot：全牌池进张 + 防守 + 报听），按所选规则预设 */
+export function startPlay(
+  seed?: number | null,
+  ruleset?: string | null,
+): Promise<PlayStateView> {
+  return invoke<PlayStateView>('start_play', { seed: seed ?? null, ruleset: ruleset ?? null })
 }
 
 /** 读取当前对局状态 */
@@ -205,9 +208,9 @@ export function replayStats(records: ReplayRecordView[]): Promise<ReplayStatsVie
   return invoke<ReplayStatsView>('replay_stats', { records })
 }
 
-/** 牌型图鉴数据 */
-export function getFanCatalog(): Promise<FanCatalogView> {
-  return invoke<FanCatalogView>('get_fan_catalog')
+/** 牌型图鉴数据（按所选规则预设返回） */
+export function getFanCatalog(ruleset?: string | null): Promise<FanCatalogView> {
+  return invoke<FanCatalogView>('get_fan_catalog', { ruleset: ruleset ?? null })
 }
 
 export interface CoachWaitView {

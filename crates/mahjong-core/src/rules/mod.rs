@@ -15,18 +15,29 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RulesetMeta {
     pub id: String,
     pub name: String,
     pub summary: String,
     pub is_default: bool,
+    /// 牌张构成说明（预设自带；缺省按人数 / 吃碰规则推导）
+    pub tile_set: String,
 }
 
 /// 内置预设的原始 TOML（编译期内嵌，离线可用）。
-const BUILTIN_PRESETS: &[&str] = &[
-    include_str!("../../../../data/rules/zhuaji_guiyang.toml"),
-    include_str!("../../../../data/rules/zhuaji_guiyang_online.toml"),
-];
+///
+/// 列表由 `build.rs` 扫描 `data/rules/*.toml` 自动生成：新增预设只需放一个 toml 文件，
+/// 不用再维护一份手写清单（之前手写清单容易漏掉新增文件）。
+mod presets {
+    include!(concat!(env!("OUT_DIR"), "/rules_presets.rs"));
+}
+use presets::BUILTIN_PRESET_FILES as BUILTIN_PRESETS;
+
+/// 预设源文件数量（测试用于确认目录里的 toml 都被收进来）。
+pub fn builtin_preset_source_count() -> usize {
+    BUILTIN_PRESETS.len()
+}
 
 fn parse_preset(toml_src: &str) -> RuleConfig {
     toml::from_str(toml_src).expect("内置规则预设解析失败")
@@ -64,6 +75,7 @@ pub fn builtin_rulesets() -> Vec<RulesetMeta> {
             name: r.name.clone(),
             summary: r.summary.clone(),
             is_default: r.is_default,
+            tile_set: r.tile_set_summary(),
         })
         .collect()
 }
@@ -79,6 +91,41 @@ mod tests {
         let defaults: Vec<_> = list.iter().filter(|m| m.is_default).collect();
         assert_eq!(defaults.len(), 1);
         assert_eq!(defaults[0].id, "zhuaji_guiyang");
+    }
+
+    #[test]
+    fn presets_are_discovered_from_data_dir() {
+        // 预设清单由 build.rs 扫描 data/rules/*.toml 生成：目录里每个 toml 都必须被加载，
+        // 这样新增规则只要加文件，不会出现「文件在目录里、引擎却看不见」的漂移。
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/rules");
+        let mut files: Vec<String> = std::fs::read_dir(&dir)
+            .expect("规则预设目录应存在")
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+            .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
+            .collect();
+        files.sort();
+        let mut ids: Vec<String> = all_rulesets().iter().map(|r| r.id.clone()).collect();
+        ids.sort();
+        assert_eq!(ids, files, "data/rules/*.toml 文件名应与加载的预设 id 一一对应");
+        assert_eq!(builtin_preset_source_count(), files.len());
+    }
+
+    #[test]
+    fn capability_helpers_are_derived_from_preset() {
+        for rules in all_rulesets() {
+            assert_eq!(rules.has_chicken(), rules.chicken.yaoji_fan > 0 || rules.chicken.baoji);
+            assert_eq!(
+                rules.requires_pass_for_ron(),
+                rules.win_gate.pass_required_for_low_fan
+                    && rules.win_gate.min_fan_by_discard > rules.win_gate.min_fan_by_self_draw
+            );
+            assert!(!rules.tile_set_summary().is_empty());
+            assert_eq!(rules.fan_name("ping_hu"), "平胡");
+            assert_eq!(rules.fan_name("unknown_id"), "unknown_id");
+            assert!(rules.fan_display("ping_hu").unwrap().contains(&rules.fan_value("ping_hu").to_string()));
+        }
     }
 
     #[test]

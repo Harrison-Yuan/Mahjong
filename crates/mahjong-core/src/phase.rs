@@ -67,8 +67,20 @@ impl Stage {
         match self {
             Stage::Early => "只管自己最快下叫：别人还没副露，危险度基本是噪声，孤张和边张先打干净。",
             Stage::Mid => "效率优先、按威胁定价：开始按副露数和缺色读人，但不为小概率放铳牺牲进张。",
-            Stage::Late => "保住自己的下叫优先：捉鸡平均 9.1 手就终局、报听仅 0.03 次/局，实测一味保守每局净亏；只有对手明确报听或快成形时才退让打现物。",
+            Stage::Late => "保住自己的下叫优先：实测一味保守每局净亏；只有对手明确报听或快成形时才退让打现物。",
         }
+    }
+
+    /// 按当前规则预设补充的阶段说明（同一阶段在不同规则下重点不同）。
+    pub fn focus_for(self, rules: &crate::rules::RuleConfig) -> String {
+        let mut text = self.focus().to_string();
+        if self == Stage::Late && rules.has_chicken() {
+            text.push_str(" 未听牌时亮出的鸡要赔给听牌者，保听牌优先于贪鸡分。");
+        }
+        if self == Stage::Mid && rules.requires_pass_for_ron() && rules.gang.grants_pass {
+            text.push_str(" 已有副露 / 能杠时留意通行证，它能让任意番型点胡。");
+        }
+        text
     }
 
     /// 牌墙剩余多少张以内算这个阶段的起点。

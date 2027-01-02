@@ -10,7 +10,7 @@ use rand_chacha::ChaCha8Rng;
 use crate::decompose::decompose_all;
 use crate::fan::{self, ScoreLineKind, WinFlags};
 use crate::hand::HandView;
-use crate::rules::default_ruleset;
+use crate::rules::{default_ruleset, find_ruleset, RuleConfig};
 use crate::tile::{Tile, TileCounts};
 
 use super::common::{
@@ -144,32 +144,53 @@ pub fn generate_fan(seed: u64) -> FanQuestion {
     generate_fan_at(seed, Strength(4))
 }
 
-/// 强度版：低强度只出四个常见主番（平胡 / 大对子 / 七对 / 清一色），
-/// 高强度优先出龙七对、单钓、清七对、清龙七对这类容易算错合成规则的形，
-/// 第 7 档只出这四个冷门番型。
+/// 强度版（兼容旧调用，使用默认规则预设）。
 pub fn generate_fan_at(seed: u64, s: Strength) -> FanQuestion {
-    let rules = default_ruleset();
+    generate_fan_at_with(seed, s, default_ruleset())
+}
+
+/// 强度版 + 指定规则预设：低强度只出四个常见主番（平胡 / 大对子 / 七对 / 清一色），
+/// 高强度优先出龙七对、单钓、清七对、清龙七对这类容易算错合成规则的形，
+/// 第 7 档只出这四个冷门番型；预设里没有的番种自动跳过。
+pub fn generate_fan_at_with(seed: u64, s: Strength, rules: &RuleConfig) -> FanQuestion {
     const EASY: [usize; 4] = [0, 1, 2, 4];
     const HARD: [usize; 4] = [3, 5, 6, 7];
+    let available: Vec<usize> = (0..FAN_TARGETS.len())
+        .filter(|&i| rules.main_fan(FAN_TARGETS[i]).is_some())
+        .collect();
+    let pool: Vec<usize> = if available.is_empty() {
+        vec![0]
+    } else {
+        available
+    };
+    let pick = |want: &[usize]| -> Vec<usize> {
+        let hits: Vec<usize> = want.iter().copied().filter(|i| pool.contains(i)).collect();
+        if hits.is_empty() {
+            pool.clone()
+        } else {
+            hits
+        }
+    };
     let idx: Vec<usize> = if s.easy() {
-        EASY.to_vec()
+        pick(&EASY)
     } else if s.deep() {
-        HARD.to_vec()
+        pick(&HARD)
     } else if s.hard() {
-        let mut v = HARD.to_vec();
-        v.extend((0..FAN_TARGETS.len()).filter(|i| !HARD.contains(i)));
+        let mut v = pick(&HARD);
+        for i in &pool {
+            if !v.contains(i) {
+                v.push(*i);
+            }
+        }
         v
     } else {
-        (0..FAN_TARGETS.len()).collect()
+        pool.clone()
     };
     let n = idx.len() as u64;
     let want = FAN_TARGETS[idx[(seed % n) as usize]];
     let self_draw = (seed / n) % 2 == 1;
     let has_pass = (seed / (2 * n)) % 2 == 1;
-    let pattern = rules
-        .main_fan(want)
-        .map(|f| f.name.clone())
-        .unwrap_or_else(|| want.to_string());
+    let pattern = rules.fan_name(want);
     let flags = WinFlags {
         self_draw,
         has_pass,
@@ -202,6 +223,7 @@ pub fn generate_fan_at(seed: u64, s: Strength) -> FanQuestion {
         // 选项围绕正确答案：±1（自摸差）/ ±2 / ±4 / ±5
         let options = numeric_options(answer_fan, &[1, 2, 4, 5, -1, -2, -4], 4);
         return FanQuestion {
+            ruleset_id: rules.id.clone(),
             tiles,
             win_tile,
             self_draw,
@@ -220,6 +242,7 @@ pub fn generate_fan_at(seed: u64, s: Strength) -> FanQuestion {
     let hand = HandView::from_concealed(TileCounts::of(&tiles));
     let sheet = fan::score_win(&hand, Tile(9), flags, &rules).expect("兜底和牌可算番");
     FanQuestion {
+        ruleset_id: rules.id.clone(),
         tiles,
         win_tile: Tile(9),
         self_draw,
@@ -227,12 +250,13 @@ pub fn generate_fan_at(seed: u64, s: Strength) -> FanQuestion {
         answer_fan: sheet.fan_total,
         options: numeric_options(sheet.fan_total, &[1, 2, 4], 4),
         sheet,
-        pattern: "平胡".into(),
+        pattern: rules.fan_name("ping_hu"),
     }
 }
 
-/// 算番题判分：总番数对即对，并给出番种明细与门槛结论。
+/// 算番题判分：总番数对即对，并给出番种明细与门槛结论（门槛数值 / 措辞读自题目绑定的规则预设）。
 pub fn grade_fan(q: &FanQuestion, chosen: u32) -> FanFeedback {
+    let rules = find_ruleset(&q.ruleset_id).unwrap_or_else(default_ruleset);
     let correct = chosen == q.answer_fan;
     let detail = q
         .sheet
@@ -241,16 +265,52 @@ pub fn grade_fan(q: &FanQuestion, chosen: u32) -> FanFeedback {
         .map(|l| format!("{}+{}", l.label, l.value))
         .collect::<Vec<_>>()
         .join("、");
+    let gate_ron = rules.win_gate.min_fan_by_discard;
+    let gate_self = rules.win_gate.min_fan_by_self_draw;
     let gate = if q.self_draw {
-        format!("自摸不受门槛限制（自摸口径 {} 番 ≥ 1 番）。", q.answer_fan)
+        format!(
+            "自摸最低 {} 番即可和牌（本手 {} 番，{}）。",
+            gate_self,
+            q.answer_fan,
+            if q.sheet.can_win_by_self_draw {
+                "达标"
+            } else {
+                "未达标"
+            }
+        )
+    } else if !rules.win_gate.pass_required_for_low_fan {
+        if q.sheet.can_win_by_discard {
+            format!(
+                "本预设点胡最低 {} 番：这手 {} 番达标，可以点胡。",
+                gate_ron, q.answer_fan
+            )
+        } else {
+            format!(
+                "本预设点胡最低 {} 番：这手只有 {} 番，不能点胡。",
+                gate_ron, q.answer_fan
+            )
+        }
     } else if q.has_pass {
-        "有豆（通行证）：点胡不限番，任何番型都能胡。".to_string()
+        if rules.has_chicken() {
+            "有豆（通行证）：点胡不限番，任何番型都能胡。".to_string()
+        } else {
+            "已满足门槛豁免：点胡不限番，任何番型都能胡。".to_string()
+        }
     } else if q.sheet.can_win_by_discard {
-        format!("无豆点胡需 ≥5 番：这手 {} 番达标，可以点胡。", q.answer_fan)
+        format!(
+            "无通行证点胡需 ≥{} 番：这手 {} 番达标，可以点胡。",
+            gate_ron, q.answer_fan
+        )
     } else {
         format!(
-            "无豆点胡需 ≥5 番：这手只有 {} 番，不能点胡，只能自摸或先做杠拿通行证。",
-            q.answer_fan
+            "无通行证点胡需 ≥{} 番：这手只有 {} 番，不能点胡，{}。",
+            gate_ron,
+            q.answer_fan,
+            if rules.gang.grants_pass {
+                "只能自摸或先做杠拿通行证"
+            } else {
+                "只能自摸或把番数做够"
+            }
         )
     };
     let message = if correct {
@@ -315,6 +375,33 @@ mod tests {
         }
         assert_eq!(seen_targets.len(), FAN_TARGETS.len(), "目标番型应全部覆盖");
         assert_eq!(seen_modes.len(), 4, "自摸/点胡 × 有豆/无豆 应全部覆盖");
+    }
+
+    #[test]
+    fn fan_question_follows_selected_ruleset() {
+        let online = find_ruleset("zhuaji_guiyang_online").unwrap();
+        for seed in 0..24u64 {
+            let q = generate_fan_at_with(seed, Strength(4), online);
+            assert_eq!(q.ruleset_id, "zhuaji_guiyang_online");
+            let hand = HandView::from_concealed(TileCounts::of(&q.tiles));
+            let flags = WinFlags {
+                self_draw: q.self_draw,
+                has_pass: q.has_pass,
+                ..Default::default()
+            };
+            let sheet = fan::score_win(&hand, q.win_tile, flags, online).expect("按线上预设应可算番");
+            assert_eq!(sheet.fan_total, q.answer_fan, "seed={seed}");
+            let fb = grade_fan(&q, q.answer_fan);
+            assert!(fb.correct);
+            assert!(fb.message.contains("番"));
+        }
+        // 同 seed 在通例 / 线上预设下七对番值不同（10 vs 7）
+        let base = default_ruleset();
+        let a = generate_fan_at_with(2, Strength(4), base);
+        let b = generate_fan_at_with(2, Strength(4), online);
+        assert_eq!(a.pattern, "七对");
+        assert_eq!(b.pattern, "七对");
+        assert_ne!(a.answer_fan, b.answer_fan, "番值应随预设变化");
     }
 
     #[test]

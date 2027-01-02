@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   getCurriculum,
   type CurriculumView,
@@ -16,6 +16,12 @@ import LearnPatternsChapter from '../components/learn/LearnPatternsChapter.vue'
 import LearnTenpaiChapter from '../components/learn/LearnTenpaiChapter.vue'
 import LearnTermsChapter from '../components/learn/LearnTermsChapter.vue'
 import LearnVariantCard from '../components/learn/LearnVariantCard.vue'
+import {
+  ensureRulesets,
+  selectedRuleset,
+  selectedRulesetDetail,
+  selectedRulesetId,
+} from '../composables/useRuleset'
 import '../styles/learn/view-1.css'
 import '../styles/learn/view-2.css'
 import '../styles/learn/view-3.css'
@@ -24,14 +30,22 @@ type Chapter = 'terms' | 'basics' | 'patterns' | 'tenpai' | 'decision' | 'advanc
 
 const emit = defineEmits<{ (e: 'practice', kind?: DrillKindKey): void }>()
 
-const CHAPTERS: Array<{ key: Chapter; title: string; subtitle: string }> = [
-  { key: 'terms', title: '① 入门术语', subtitle: '12 个必学核心词 + 完整术语词典' },
-  { key: 'basics', title: '② 打牌地基', subtitle: '五搭子 · 先定将 · 好形与愚形' },
-  { key: 'patterns', title: '③ 胡牌牌型与番值', subtitle: '哪些牌最容易和、番值与门槛' },
-  { key: 'tenpai', title: '④ 听口与下叫', subtitle: '听牌形状 + 10 万局实测数据' },
-  { key: 'decision', title: '⑤ 切牌决策', subtitle: '留牌优先级 · 实战案例 · 复合形' },
-  { key: 'advanced', title: '⑥ 做牌路线与高阶攻防', subtitle: '四条路线 · 通行证/鸡牌 · 胡过与防守' },
-]
+/** 章节标题里提到的规则要素随所选预设变化（没有通行证 / 鸡牌时不再列出来） */
+const chapters = computed<Array<{ key: Chapter; title: string; subtitle: string }>>(() => {
+  const d = selectedRulesetDetail.value
+  const extras: string[] = []
+  if (d?.requiresPassForRon || d?.gangGrantsPass) extras.push('通行证')
+  if (d?.hasChicken) extras.push('鸡牌')
+  const advancedSub = ['四条路线', ...extras, '胡过与防守'].join(' · ')
+  return [
+    { key: 'terms', title: '① 入门术语', subtitle: '12 个必学核心词 + 完整术语词典' },
+    { key: 'basics', title: '② 打牌地基', subtitle: '五搭子 · 先定将 · 好形与愚形' },
+    { key: 'patterns', title: '③ 胡牌牌型与番值', subtitle: '哪些牌最容易和、番值与门槛' },
+    { key: 'tenpai', title: '④ 听口与下叫', subtitle: '听牌形状 + 10 万局实测数据' },
+    { key: 'decision', title: '⑤ 切牌决策', subtitle: '留牌优先级 · 实战案例 · 复合形' },
+    { key: 'advanced', title: '⑥ 做牌路线与高阶攻防', subtitle: advancedSub },
+  ]
+})
 
 const curriculum = ref<CurriculumView | null>(null)
 const chapter = ref<Chapter>('terms')
@@ -127,7 +141,8 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    curriculum.value = await getCurriculum()
+    await ensureRulesets().catch(() => {})
+    curriculum.value = await getCurriculum(selectedRulesetId.value || null)
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -135,11 +150,16 @@ async function load() {
   }
 }
 
+/** 顶栏切换规则预设后，整章教学内容按新预设计算（番值 / 门槛 / 策略文案同步） */
+watch(selectedRulesetId, (next, prev) => {
+  if (next && next !== prev) void load()
+})
+
 /* ---------- 桌面端：顺序阅读工作流 ---------- */
 const contentEl = ref<HTMLElement | null>(null)
-const chapterIndex = computed(() => CHAPTERS.findIndex((c) => c.key === chapter.value))
-const prevChapter = computed(() => CHAPTERS[chapterIndex.value - 1] ?? null)
-const nextChapter = computed(() => CHAPTERS[chapterIndex.value + 1] ?? null)
+const chapterIndex = computed(() => chapters.value.findIndex((c) => c.key === chapter.value))
+const prevChapter = computed(() => chapters.value[chapterIndex.value - 1] ?? null)
+const nextChapter = computed(() => chapters.value[chapterIndex.value + 1] ?? null)
 
 /** 切章后把正文滚到眼前，不必从上往下重新找 */
 function scrollToContent() {
@@ -155,8 +175,8 @@ function openChapter(k: Chapter) {
 
 function goChapter(delta: number) {
   const i = chapterIndex.value + delta
-  if (i < 0 || i >= CHAPTERS.length) return
-  chapter.value = CHAPTERS[i].key
+  if (i < 0 || i >= chapters.value.length) return
+  chapter.value = chapters.value[i].key
   scrollToContent()
 }
 
@@ -189,10 +209,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <p class="intro-sub">
           核心术语 → 打牌地基 → 牌型番值 → 听口与下叫 → 切牌决策 → 做牌路线与高阶攻防。
         </p>
+        <p v-if="curriculum" class="intro-rule">
+          当前规则预设：<b>{{ curriculum.rulesetName }}</b>
+          <span v-if="selectedRuleset"> · {{ selectedRuleset.summary }}</span>
+        </p>
       </div>
       <nav class="chapter-tabs" aria-label="教学章节">
         <button
-          v-for="c in CHAPTERS"
+          v-for="c in chapters"
           :key="c.key"
           type="button"
           class="chapter-tab"
@@ -270,9 +294,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           </span>
         </button>
         <span class="nav-progress">
-          <b>{{ chapterIndex + 1 }} / {{ CHAPTERS.length }}</b>
+          <b>{{ chapterIndex + 1 }} / {{ chapters.length }}</b>
           <span class="nav-track">
-            <span class="nav-fill" :style="{ width: `${((chapterIndex + 1) / CHAPTERS.length) * 100}%` }" />
+            <span class="nav-fill" :style="{ width: `${((chapterIndex + 1) / chapters.length) * 100}%` }" />
           </span>
         </span>
         <button

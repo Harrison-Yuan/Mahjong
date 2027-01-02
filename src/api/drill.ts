@@ -250,16 +250,19 @@ export interface StrengthProfileView {
 /**
  * 生成下一道练习题。
  * `level`：出题强度 1..7，跟段位走（缺省 4 = 不筛题型）
+ * `ruleset`：规则预设 id，算番 / 听口 / 路线 / 读牌 / 防守按所选规则出题
  */
 export function nextDrill(
   kind: DrillKindKey,
   seed?: number | null,
   level?: number | null,
+  ruleset?: string | null,
 ): Promise<DrillQuestionView> {
   return invoke<DrillQuestionView>('next_drill', {
     kind,
     seed: seed ?? null,
     level: level ?? null,
+    ruleset: ruleset ?? null,
   })
 }
 

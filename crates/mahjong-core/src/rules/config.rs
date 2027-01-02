@@ -8,6 +8,9 @@ pub struct RuleConfig {
     pub id: String,
     pub name: String,
     pub summary: String,
+    /// 展示用牌张构成说明（可由预设提供；缺省时按人数 / 吃碰规则推导）
+    #[serde(default)]
+    pub tile_set: Option<String>,
     #[serde(default)]
     pub is_default: bool,
     pub players: u8,
@@ -165,5 +168,64 @@ impl RuleConfig {
 
     pub fn fan_value(&self, id: &str) -> u32 {
         self.fan(id).map(|f| f.value).unwrap_or(0)
+    }
+
+    /// 番种名（找不到时回退成 id 本身）。
+    pub fn fan_name(&self, id: &str) -> String {
+        self.fan(id).map(|f| f.name.clone()).unwrap_or_else(|| id.to_string())
+    }
+
+    /// 「名称（番值）」格式，用于提示文案拼接。
+    pub fn fan_display(&self, id: &str) -> Option<String> {
+        self.main_fan(id)
+            .map(|f| format!("{}（{} 番）", f.name, f.value))
+    }
+
+    /// 是否启用鸡牌规则（任一项鸡番 / 包鸡开启）。
+    pub fn has_chicken(&self) -> bool {
+        let c = &self.chicken;
+        c.yaoji_fan > 0
+            || c.wuguji_fan > 0
+            || c.gold_yaoji_fan > 0
+            || c.gold_wuguji_fan > 0
+            || c.chongfeng_yaoji > 0
+            || c.chongfeng_wuguji > 0
+            || c.zeren_yaoji > 0
+            || c.zeren_wuguji > 0
+            || c.baoji
+            || c.requires_ting
+    }
+
+    /// 是否启用「点胡需要通行证（豆）/ 高番门槛」这一套规则。
+    pub fn requires_pass_for_ron(&self) -> bool {
+        self.win_gate.pass_required_for_low_fan
+            && self.win_gate.min_fan_by_discard > self.win_gate.min_fan_by_self_draw
+    }
+
+    /// 点胡最低番数（未启用门槛时返回 0）。
+    pub fn ron_gate(&self) -> u32 {
+        if self.win_gate.pass_required_for_low_fan {
+            self.win_gate.min_fan_by_discard
+        } else {
+            0
+        }
+    }
+
+    /// 牌张构成展示文案：预设优先，缺省按人数 / 是否可吃推导。
+    pub fn tile_set_summary(&self) -> String {
+        if let Some(s) = &self.tile_set {
+            if !s.trim().is_empty() {
+                return s.clone();
+            }
+        }
+        format!(
+            "{} 人；{}",
+            self.players,
+            if self.allow_chi {
+                "可吃、碰、杠"
+            } else {
+                "只能碰、杠，不能吃"
+            }
+        )
     }
 }

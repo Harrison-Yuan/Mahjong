@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { DrillFeedbackView, DrillKindKey, DrillQuestionView } from '../../api'
+import { selectedRulesetDetail } from '../../composables/useRuleset'
 import TileFace from '../common/TileFace.vue'
-import { ROUTE_OPTIONS, SHANTEN_OPTIONS, WAIT_TILES } from './meta'
+import { SHANTEN_OPTIONS, WAIT_TILES, buildRouteOptions } from './meta'
 
 const props = defineProps<{
   kind: DrillKindKey
@@ -17,6 +18,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{ (e: 'submit', value: number): void; (e: 'toggleWait', index: number): void }>()
 
+/** 路线选项的番值读当前规则预设 */
+const routeOptions = computed(() => buildRouteOptions(selectedRulesetDetail.value))
 const shantenAnswer = computed(() => props.feedback?.shanten?.answerBucket ?? null)
 const routeTarget = computed(() => props.feedback?.route?.target ?? null)
 const routeChosen = computed(() => props.feedback?.route?.chosen ?? null)
@@ -103,7 +106,7 @@ function submitWaits() {
   <!-- 答题区：做牌路线 -->
   <div v-else-if="kind === 'route'" class="route-options">
     <button
-      v-for="(opt, oi) in ROUTE_OPTIONS"
+      v-for="(opt, oi) in routeOptions"
       :key="opt.key"
       type="button"
       class="route-btn"

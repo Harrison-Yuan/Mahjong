@@ -12,6 +12,13 @@ import type {
   TableReadView,
 } from '../../api'
 import { dangerClass, handWithDrawnLast, latestDiscard, seatName } from './playHelpers'
+import { selectedRulesetDetail } from '../../composables/useRuleset'
+
+/** 鸡牌说明读当前规则预设（鸡番不是固定 1 / 2 番） */
+const chickenLegend = computed(() => {
+  const c = selectedRulesetDetail.value?.chicken
+  return c ? `幺鸡 ${c.yaojiFan} 番 · 乌骨鸡 ${c.wugujiFan} 番` : '鸡牌'
+})
 
 const props = defineProps<{
   state: PlayStateView
@@ -245,7 +252,7 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
               <span v-if="state.chickens.goldYaoji" class="tag tag--gold">金幺鸡</span>
               <span v-if="state.chickens.goldWuguji" class="tag tag--gold">金乌骨鸡</span>
             </template>
-            <span v-else class="muted">幺鸡 1番 · 乌骨鸡 2番</span>
+            <span v-else class="muted">{{ chickenLegend }}</span>
           </div>
           <p v-if="humanTurn" class="turn-hint">
             {{

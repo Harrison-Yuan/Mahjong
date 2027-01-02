@@ -655,10 +655,19 @@ fn gate_and_chicken_hints(
         .filter_map(|id| rules.main_fan(id).map(|f| format!("{}({})", f.name, f.value)))
         .collect::<Vec<_>>()
         .join(" / ");
+    let pass_channel = if rules.gang.grants_pass {
+        "做杠拿通行证"
+    } else {
+        "把番数做够"
+    };
     let gate_hint = if !rules.win_gate.pass_required_for_low_fan {
         None
     } else if p.has_pass {
-        Some("有通行证（豆）：任意番型都可以点胡，可放心下叫".to_string())
+        if rules.has_chicken() {
+            Some("有通行证（豆）：任意番型都可以点胡，可放心下叫".to_string())
+        } else {
+            Some("已满足豁免条件：任意番型都可以点胡，可放心下叫".to_string())
+        }
     } else if p.declared_ting {
         Some("已报听：报听后点胡不受门槛限制（仍受番种门槛约束）".to_string())
     } else if !best_tenpai.is_empty() {
@@ -669,20 +678,21 @@ fn gate_and_chicken_hints(
             Some("当前听牌番数满足点胡门槛，无通行证也可点胡".to_string())
         } else {
             Some(format!(
-                "无通行证：当前听 {} 番不够点胡门槛（需 ≥{} 番），听牌只能自摸；建议做杠拿通行证或做 ≥{} 番牌型（{}）",
+                "无通行证：当前听 {} 番不够点胡门槛（需 ≥{} 番），听牌只能自摸；建议{}或做 ≥{} 番牌型（{}）",
                 best_tenpai
                     .first()
                     .map(|w| w.by_discard.fan_total)
                     .unwrap_or(1),
                 rules.win_gate.min_fan_by_discard,
+                pass_channel,
                 rules.win_gate.min_fan_by_discard,
                 big_list
             ))
         }
     } else if best_shanten_after <= 2 {
         Some(format!(
-            "无通行证：平胡只能自摸，点胡需 ≥{} 番；能杠就杠拿豆，或做 {} 等大番型",
-            rules.win_gate.min_fan_by_discard, big_list
+            "无通行证：平胡只能自摸，点胡需 ≥{} 番；{}，或做 {} 等大番型",
+            rules.win_gate.min_fan_by_discard, pass_channel, big_list
         ))
     } else {
         None
@@ -744,13 +754,23 @@ fn discard_advice(
                     } else {
                         "补杠"
                     };
-                    self_gang_note = Some(format!(
-                        "可以{} {}：杠后仍为 {} 向听、进张约 {} 张，且立即获得通行证（豆）与杠分",
-                        label,
-                        tile.label(),
-                        sh,
-                        uk
-                    ));
+                    self_gang_note = Some(if rules.gang.grants_pass {
+                        format!(
+                            "可以{} {}：杠后仍为 {} 向听、进张约 {} 张，且立即获得通行证（豆）与杠分",
+                            label,
+                            tile.label(),
+                            sh,
+                            uk
+                        )
+                    } else {
+                        format!(
+                            "可以{} {}：杠后仍为 {} 向听、进张约 {} 张，并获得杠分",
+                            label,
+                            tile.label(),
+                            sh,
+                            uk
+                        )
+                    });
                     break;
                 }
             }
@@ -958,13 +978,27 @@ fn claim_advice(
         };
         if better {
             let note = if key == "gang" {
-                format!(
-                    "{} 后手牌最优 {} 向听、进张约 {} 张，且获得通行证（豆）与杠分（{}）",
-                    label,
-                    sh,
-                    uk,
-                    rules.win_gate.min_fan_by_discard
-                )
+                if rules.gang.grants_pass {
+                    format!(
+                        "{} 后手牌最优 {} 向听、进张约 {} 张，且获得通行证（豆）与杠分（点豆 {} / 闷豆 {} / 转弯豆 {} 倍）",
+                        label,
+                        sh,
+                        uk,
+                        rules.gang.dian_dou,
+                        rules.gang.men_dou,
+                        rules.gang.zhuanwan_dou
+                    )
+                } else {
+                    format!(
+                        "{} 后手牌最优 {} 向听、进张约 {} 张，并获得杠分（点豆 {} / 闷豆 {} / 转弯豆 {} 倍）",
+                        label,
+                        sh,
+                        uk,
+                        rules.gang.dian_dou,
+                        rules.gang.men_dou,
+                        rules.gang.zhuanwan_dou
+                    )
+                }
             } else {
                 format!(
                     "{} 后手牌最优 {} 向听、进张约 {} 张（不碰时 {} 向听、约 {} 张）",
@@ -979,11 +1013,16 @@ fn claim_advice(
         let wc = estimate_win_chance(sh, uk, None, state.discards_total, state.wall_remaining());
         let headline = if key == "gang" {
             format!(
-                "建议{}（拿通行证）",
+                "建议{}（{}）",
                 if note.starts_with("点杠") {
                     "点杠"
                 } else {
                     "杠"
+                },
+                if rules.gang.grants_pass {
+                    "拿通行证"
+                } else {
+                    "拿杠分"
                 }
             )
         } else {
@@ -993,7 +1032,11 @@ fn claim_advice(
         if p.has_pass {
             reasons.push("已有通行证，杠 / 碰仍可增加番值与豆分".to_string());
         } else if key == "gang" {
-            reasons.push("杠后通行证生效：任意番型可点胡；无豆平胡只能自摸".to_string());
+            if rules.gang.grants_pass {
+                reasons.push("杠后通行证生效：任意番型可点胡；无豆平胡只能自摸".to_string());
+            } else {
+                reasons.push("杠后按本预设规则结算杠分".to_string());
+            }
         }
         let mut defense = defense_hint(read, None, &[]);
         if let Some(t) = claimed_tile(&action) {

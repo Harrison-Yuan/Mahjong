@@ -22,11 +22,11 @@ mod waits;
 /// 做牌目标路线与量化口径统一由 `route` 模块提供（单一实现）。
 pub use crate::route::{RouteKind, RouteOption};
 pub use common::compound_shape_notes;
-pub use defense::{generate_defense, generate_defense_at, grade_defense};
+pub use defense::{generate_defense, generate_defense_at, generate_defense_at_with, grade_defense};
 pub use discard::{generate_discard, generate_discard_at, grade_discard};
-pub use fan::{generate_fan, generate_fan_at, grade_fan};
-pub use read::{generate_read, generate_read_at, grade_read};
-pub use route::{generate_route, generate_route_at, grade_route};
+pub use fan::{generate_fan, generate_fan_at, generate_fan_at_with, grade_fan};
+pub use read::{generate_read, generate_read_at, generate_read_at_with, grade_read};
+pub use route::{generate_route, generate_route_at, generate_route_at_with, grade_route};
 pub use shanten::{describe_decomposition, generate_shanten, generate_shanten_at, grade_shanten};
 pub use types::{
     DefenseCandidate, DefenseFeedback, DefenseOpponent, DefenseQuestion, DiscardCandidate,
@@ -35,7 +35,9 @@ pub use types::{
     ShantenQuestion, UkeireFeedback, UkeireQuestion, WaitsFeedback, WaitsQuestion,
 };
 pub use ukeire::{generate_ukeire, generate_ukeire_at, grade_ukeire};
-pub use waits::{generate_waits, generate_waits_at, grade_waits};
+pub use waits::{generate_waits, generate_waits_at, generate_waits_at_with, grade_waits};
+
+use crate::rules::{default_ruleset, RuleConfig};
 
 /// 按题型与 seed 生成一道题（同 seed 必然同一题），默认强度 4 档（不筛题型）。
 pub fn generate(kind: DrillKind, seed: u64) -> Drill {
@@ -71,18 +73,24 @@ impl Strength {
     }
 }
 
-/// 按强度出题。
+/// 按强度出题（兼容旧调用：使用默认规则预设）。
 pub fn generate_at(kind: DrillKind, seed: u64, level: u8) -> Drill {
+    generate_at_with(kind, seed, level, default_ruleset())
+}
+
+/// 按强度 + 指定规则预设出题：算番 / 听口 / 路线 / 读牌 / 防守都会按所选规则的
+/// 番值、门槛与模拟对局生成，同 seed 同强度同规则必然同一题。
+pub fn generate_at_with(kind: DrillKind, seed: u64, level: u8, rules: &RuleConfig) -> Drill {
     let s = Strength(level);
     match kind {
         DrillKind::Shanten => Drill::Shanten(generate_shanten_at(seed, s)),
         DrillKind::Discard => Drill::Discard(generate_discard_at(seed, s)),
-        DrillKind::Route => Drill::Route(generate_route_at(seed, s)),
+        DrillKind::Route => Drill::Route(generate_route_at_with(seed, s, rules)),
         DrillKind::Ukeire => Drill::Ukeire(generate_ukeire_at(seed, s)),
-        DrillKind::Waits => Drill::Waits(generate_waits_at(seed, s)),
-        DrillKind::Fan => Drill::Fan(generate_fan_at(seed, s)),
-        DrillKind::Read => Drill::Read(generate_read_at(seed, s)),
-        DrillKind::Defense => Drill::Defense(generate_defense_at(seed, s)),
+        DrillKind::Waits => Drill::Waits(generate_waits_at_with(seed, s, rules)),
+        DrillKind::Fan => Drill::Fan(generate_fan_at_with(seed, s, rules)),
+        DrillKind::Read => Drill::Read(generate_read_at_with(seed, s, rules)),
+        DrillKind::Defense => Drill::Defense(generate_defense_at_with(seed, s, rules)),
     }
 }
 

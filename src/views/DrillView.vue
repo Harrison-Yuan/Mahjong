@@ -12,9 +12,9 @@ import {
 import {
   CIRCLED,
   DRILL_KINDS,
-  DRILL_META,
-  ROUTE_OPTIONS,
   SHANTEN_OPTIONS,
+  buildDrillMeta,
+  buildRouteOptions,
 } from '../components/drill/meta'
 import DrillPurposeCard from '../components/drill/DrillPurposeCard.vue'
 import DrillReviewCard from '../components/drill/DrillReviewCard.vue'
@@ -28,6 +28,11 @@ import {
   type WrongItem,
 } from '../composables/useDrillProgress'
 import { drillLevel } from '../composables/useRank'
+import {
+  ensureRulesets,
+  selectedRulesetDetail,
+  selectedRulesetId,
+} from '../composables/useRuleset'
 
 const props = withDefaults(defineProps<{ initialKind?: DrillKindKey }>(), {
   initialKind: 'shanten',
@@ -47,6 +52,8 @@ const guideOpen = ref(false)
 const problemEl = ref<HTMLElement | null>(null)
 
 const currentSeed = ref<number | null>(null)
+/** 当前题目绑定的规则预设（判分 / 错题复习都按它复现原题） */
+const questionRuleset = ref<string | null>(null)
 const reviewing = ref(false)
 const reviewQueue = ref<WrongItem[]>([])
 const reviewTotal = ref(0)
@@ -80,22 +87,30 @@ function randomSeed(): number {
   return Math.floor(Math.random() * 0x7fffffff) + 1
 }
 
+/** 题型说明 / 路线选项都按当前规则预设生成（番值、门槛、鸡豆参数来自预设） */
+const drillMetaList = computed(() => buildDrillMeta(selectedRulesetDetail.value))
+const routeOptions = computed(() => buildRouteOptions(selectedRulesetDetail.value))
+
 const currentStats = computed(() => stats[kind.value])
-const currentMeta = computed(() => DRILL_META.find((d) => d.key === kind.value) ?? DRILL_META[0])
-const currentIndex = computed(() => Math.max(0, DRILL_META.findIndex((d) => d.key === kind.value)))
+const currentMeta = computed(
+  () => drillMetaList.value.find((d) => d.key === kind.value) ?? drillMetaList.value[0],
+)
+const currentIndex = computed(() =>
+  Math.max(0, drillMetaList.value.findIndex((d) => d.key === kind.value)),
+)
 const currentRecentAcc = computed(() => recentAcc(kind.value))
 const currentMastered = computed(() => isMastered(kind.value))
 const recommendedKey = computed<DrillKindKey | null>(() => {
-  const next = DRILL_META.find((m) => !isMastered(m.key))
+  const next = drillMetaList.value.find((m) => !isMastered(m.key))
   return next ? next.key : null
 })
 const suggestPrevMeta = computed(() => {
   if (currentMastered.value) return null
-  return DRILL_META.slice(0, currentIndex.value).find((m) => !isMastered(m.key)) ?? null
+  return drillMetaList.value.slice(0, currentIndex.value).find((m) => !isMastered(m.key)) ?? null
 })
 const suggestPrevIndex = computed(() => {
   const meta = suggestPrevMeta.value
-  return meta ? DRILL_META.findIndex((d) => d.key === meta.key) : -1
+  return meta ? drillMetaList.value.findIndex((d) => d.key === meta.key) : -1
 })
 
 const accuracy = computed(() =>
@@ -106,7 +121,12 @@ const accuracy = computed(() =>
 const answered = computed(() => feedback.value !== null)
 const reviewProgress = computed(() => reviewTotal.value - reviewQueue.value.length + 1)
 
-async function fetchQuestion(qkind: DrillKindKey, seed?: number, at?: number) {
+async function fetchQuestion(
+  qkind: DrillKindKey,
+  seed?: number,
+  at?: number,
+  ruleset?: string | null,
+) {
   if (loading.value) return
   loading.value = true
   error.value = null
@@ -116,9 +136,12 @@ async function fetchQuestion(qkind: DrillKindKey, seed?: number, at?: number) {
   lastAnswer.value = null
   const useLevel = at ?? drillLevel.value
   try {
+    await ensureRulesets().catch(() => {})
+    const useRuleset = ruleset === undefined ? selectedRulesetId.value || null : ruleset
     currentSeed.value = seed ?? randomSeed()
     questionLevel.value = useLevel
-    question.value = await nextDrill(qkind, currentSeed.value, useLevel)
+    questionRuleset.value = useRuleset
+    question.value = await nextDrill(qkind, currentSeed.value, useLevel, useRuleset)
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -149,7 +172,8 @@ function switchKind(k: DrillKindKey) {
 /** 带 seed 重新出错的同一道题（错题复习保证原题复现，连强度档一起复原） */
 async function loadReviewItem(item: WrongItem, scroll = false) {
   kind.value = item.kind
-  await fetchQuestion(item.kind, item.seed, item.level ?? 4)
+  // 旧错题没有 ruleset 字段：传 null 让引擎回落默认预设（即登记时的口径）
+  await fetchQuestion(item.kind, item.seed, item.level ?? 4, item.ruleset ?? null)
   if (scroll) scrollToProblem()
 }
 
@@ -228,7 +252,14 @@ async function submitAnswer(answer: number) {
     const correct = isFeedbackCorrect(fb)
     if (correct && reviewing.value) reviewCorrect.value += 1
     const reviewItem = reviewing.value && reviewQueue.value.length ? reviewQueue.value[0] : null
-    progress.recordAnswer(kind.value, correct, currentSeed.value, reviewItem, questionLevel.value)
+    progress.recordAnswer(
+      kind.value,
+      correct,
+      currentSeed.value,
+      reviewItem,
+      questionLevel.value,
+      questionRuleset.value,
+    )
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -284,7 +315,7 @@ function optionCount(): number {
     case 'waits':
       return 0
     case 'route':
-      return ROUTE_OPTIONS.length
+      return routeOptions.value.length
     case 'read':
       return question.value?.opponents.length ?? 0
     case 'ukeire':
@@ -300,7 +331,7 @@ function submitOption(i: number) {
   if (!q) return
   switch (kind.value) {
     case 'route':
-      void submitAnswer(ROUTE_OPTIONS[i].idx)
+      void submitAnswer(routeOptions.value[i].idx)
       break
     case 'ukeire':
     case 'fan':
@@ -362,6 +393,12 @@ watch(drillLevel, (next) => {
   level.value = next
   void loadProfile(next)
 })
+
+/** 顶栏切换规则预设：未作答的题立即按新规则重出，已作答的保留反馈等下一题 */
+watch(selectedRulesetId, (next, prev) => {
+  if (!next || next === prev || reviewing.value) return
+  if (!feedback.value) void loadQuestion()
+})
 </script>
 
 <template>
@@ -379,7 +416,7 @@ watch(drillLevel, (next) => {
       </div>
       <div class="mode-tabs">
         <button
-          v-for="(m, mi) in DRILL_META"
+          v-for="(m, mi) in drillMetaList"
           :key="m.key"
           type="button"
           class="mode-tab"
@@ -413,7 +450,7 @@ watch(drillLevel, (next) => {
       class="drill-purpose"
       :meta="currentMeta"
       :index="currentIndex"
-      :total="DRILL_META.length"
+      :total="drillMetaList.length"
       :mastered="currentMastered"
       :recent-acc="currentRecentAcc"
       :recent-count="currentStats.recent.length"

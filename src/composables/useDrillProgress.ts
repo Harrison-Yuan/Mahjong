@@ -19,6 +19,11 @@ export interface WrongItem {
    * 缺省按 4 处理：那是段位联动之前所有题目共用的默认档。
    */
   level?: number
+  /**
+   * 出题时的规则预设 id。同 seed 换规则可能生成不同的算番 / 路线题，
+   * 所以复习必须沿用登记时的预设；缺省按默认预设处理。
+   */
+  ruleset?: string
   /** 已连续答对次数：0→1 天后、1→3 天后、2→7 天后复习，3 次答对毕业 */
   stage: number
   /** 下次复习时间（毫秒时间戳） */
@@ -126,7 +131,8 @@ export function useDrillProgress(kinds: readonly DrillKindKey[]) {
   /**
    * 记录一次作答。
    * - 复习模式：`reviewItem` 为当前错题，答对按 1/3/7 天晋级，3 次毕业；答错重置回 1 天
-   * - 普通模式：答错按 `kind + seed` 入错题本，1 天后复习（连同强度档 `level`，保证能复现原题）
+   * - 普通模式：答错按 `kind + seed + ruleset` 入错题本，1 天后复习
+   *   （连同强度档 `level` 与规则预设，保证能复现原题）
    */
   function recordAnswer(
     kind: DrillKindKey,
@@ -134,7 +140,9 @@ export function useDrillProgress(kinds: readonly DrillKindKey[]) {
     seed: number | null,
     reviewItem: WrongItem | null,
     level = 4,
+    ruleset?: string | null,
   ) {
+    const keyRuleset = ruleset ?? undefined
     const now = Date.now()
     const s = stats[kind]
     s.total += 1
@@ -150,7 +158,10 @@ export function useDrillProgress(kinds: readonly DrillKindKey[]) {
 
     if (reviewItem) {
       const idx = wrongBook.value.findIndex(
-        (w) => w.kind === reviewItem.kind && w.seed === reviewItem.seed,
+        (w) =>
+          w.kind === reviewItem.kind &&
+          w.seed === reviewItem.seed &&
+          (w.ruleset ?? undefined) === (reviewItem.ruleset ?? undefined),
       )
       if (idx >= 0) {
         const w = wrongBook.value[idx]
@@ -168,7 +179,12 @@ export function useDrillProgress(kinds: readonly DrillKindKey[]) {
         }
       }
     } else if (!correct && seed !== null) {
-      const existing = wrongBook.value.find((w) => w.kind === kind && w.seed === seed)
+      const existing = wrongBook.value.find(
+        (w) =>
+          w.kind === kind &&
+          w.seed === seed &&
+          (w.ruleset ?? undefined) === keyRuleset,
+      )
       if (existing) {
         existing.stage = 0
         existing.dueAt = now + REVIEW_DELAY_DAYS[0] * DAY_MS
@@ -178,6 +194,7 @@ export function useDrillProgress(kinds: readonly DrillKindKey[]) {
           kind,
           seed,
           level,
+          ruleset: keyRuleset,
           stage: 0,
           dueAt: now + REVIEW_DELAY_DAYS[0] * DAY_MS,
           wrongCount: 1,

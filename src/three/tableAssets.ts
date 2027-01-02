@@ -19,10 +19,29 @@ export interface TileBuild {
   face: THREE.Mesh | null
 }
 
+/** 牌体四边倒圆角：倒角沿轮廓向外鼓出 bevelSize、向两端深入 bevelThickness */
+const BEVEL_SIZE = 0.034
+const BEVEL_THICKNESS = 0.05
+const BEVEL_SEGMENTS = 6
+/** 端面平区与圆角边缘之间留的一圈余量，牌面贴图不压到圆角上 */
+const FACE_MARGIN = 0.01
+
+/** 圆角矩形牌面几何：UV 归一化到 0..1，贴图与原来的平面矩形一一对应 */
+function roundedFaceGeometry(w: number, h: number, r: number): THREE.BufferGeometry {
+  const geo = new THREE.ShapeGeometry(roundedRectShape(w, h, r), 8)
+  const uv = geo.attributes.uv as THREE.BufferAttribute
+  const pos = geo.attributes.position as THREE.BufferAttribute
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, pos.getX(i) / w + 0.5, pos.getY(i) / h + 0.5)
+  }
+  uv.needsUpdate = true
+  return geo
+}
+
 /** 共享几何 / 材质 / 纹理：整张牌桌只创建一次，增量更新时复用 */
 export class TableAssets {
   readonly tileBodyGeo: THREE.ExtrudeGeometry
-  readonly faceGeo: THREE.PlaneGeometry
+  readonly faceGeo: THREE.BufferGeometry
   readonly glowGeo: THREE.PlaneGeometry
   readonly shadowGeo: THREE.PlaneGeometry
   readonly ivoryMat: THREE.MeshPhysicalMaterial
@@ -39,17 +58,31 @@ export class TableAssets {
   private textures: THREE.Texture[] = []
 
   constructor(private renderer: THREE.WebGLRenderer) {
-    this.tileBodyGeo = new THREE.ExtrudeGeometry(roundedRectShape(TILE_W, TILE_H, 0.085), {
-      depth: TILE_D / 2,
-      bevelEnabled: true,
-      bevelThickness: 0.012,
-      bevelSize: 0.012,
-      bevelSegments: 3,
-      curveSegments: 6,
-    })
+    // 轮廓取在牌身腰线上，倒角向外鼓出后，端面正好是 TILE_W × TILE_H 的圆角矩形；
+    // 挤出深度扣掉两端倒角厚度，整张牌的总厚度保持 TILE_D + 0.024 不变
+    const halfDepth = (TILE_D + 0.024) / 2
+    this.tileBodyGeo = new THREE.ExtrudeGeometry(
+      roundedRectShape(
+        TILE_W - BEVEL_SIZE * 2,
+        TILE_H - BEVEL_SIZE * 2,
+        0.085 - BEVEL_SIZE,
+      ),
+      {
+        depth: halfDepth - BEVEL_THICKNESS,
+        bevelEnabled: true,
+        bevelThickness: BEVEL_THICKNESS,
+        bevelSize: BEVEL_SIZE,
+        bevelSegments: BEVEL_SEGMENTS,
+        curveSegments: 8,
+      },
+    )
     this.tileBodyGeo.translate(0, 0, -TILE_D / 4)
     this.tileBodyGeo.computeVertexNormals()
-    this.faceGeo = new THREE.PlaneGeometry(TILE_W - 0.02, TILE_H - 0.02)
+    this.faceGeo = roundedFaceGeometry(
+      TILE_W - FACE_MARGIN * 2,
+      TILE_H - FACE_MARGIN * 2,
+      0.085 - FACE_MARGIN,
+    )
     this.glowGeo = new THREE.PlaneGeometry(TILE_W + 0.62, TILE_D + 0.7)
     this.shadowGeo = new THREE.PlaneGeometry(TILE_W + 0.2, TILE_D + 0.34)
     this.sharedGeometries = new Set([

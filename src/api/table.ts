@@ -122,9 +122,12 @@ export interface HandAnalysis {
   chicken: ChickenAdvice
 }
 
-/** 开一局新的随机发牌（不传 seed 则由引擎侧生成） */
-export function newRound(seed?: number | null): Promise<TableView> {
-  return invoke<TableView>('new_round', { seed: seed ?? null })
+/** 开一局新的随机发牌（不传 seed 则由引擎侧生成；ruleset 选择规则预设） */
+export function newRound(
+  seed?: number | null,
+  ruleset?: string | null,
+): Promise<TableView> {
+  return invoke<TableView>('new_round', { seed: seed ?? null, ruleset: ruleset ?? null })
 }
 
 /** 获取当前牌局（无牌局时为 null） */

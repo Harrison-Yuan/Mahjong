@@ -232,10 +232,14 @@ pub fn generate_read(seed: u64) -> ReadQuestion {
     generate_read_at(seed, Strength(4))
 }
 
-/// 强度版：低强度只出「副露领先」（一眼可判断），高强度必须读牌河，
-/// 第 7 档再要求答案与次优只差 1 向听。
+/// 强度版（兼容旧调用，使用默认规则预设）。
 pub fn generate_read_at(seed: u64, s: Strength) -> ReadQuestion {
-    let rules = default_ruleset();
+    generate_read_at_with(seed, s, default_ruleset())
+}
+
+/// 强度版 + 指定规则预设：低强度只出「副露领先」（一眼可判断），高强度必须读牌河，
+/// 第 7 档再要求答案与次优只差 1 向听。
+pub fn generate_read_at_with(seed: u64, s: Strength, rules: &RuleConfig) -> ReadQuestion {
     let bot = ExpertBot::default();
     let loose = ReadFilter {
         min_discards: 0,
@@ -327,7 +331,7 @@ pub fn generate_read_at(seed: u64, s: Strength) -> ReadQuestion {
     for (round, &f) in passes.iter().enumerate() {
         for offset in 0..240u64 {
             let mixed = mixed_seed(seed, offset + round as u64 * 50_000);
-            if let Some(q) = try_read(mixed, &rules, &bot, f) {
+            if let Some(q) = try_read(mixed, rules, &bot, f) {
                 return q;
             }
         }

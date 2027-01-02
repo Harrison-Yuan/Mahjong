@@ -118,7 +118,7 @@ pub struct TableRead {
     /// 牌局阶段标签：开局 / 中盘 / 末盘
     pub stage_label: &'static str,
     /// 该阶段该把注意力放在哪（教学一句话）
-    pub stage_focus: &'static str,
+    pub stage_focus: String,
     pub opponents: Vec<OpponentRead>,
     /// 按牌种索引（0..KIND_COUNT）
     pub danger: Vec<TileDanger>,
@@ -268,7 +268,7 @@ pub fn read_table_with(state: &TableState, viewer: Seat, samples: usize) -> Tabl
         viewer,
         stage: clock.progress,
         stage_label: clock.stage.label(),
-        stage_focus: clock.stage.focus(),
+        stage_focus: clock.stage.focus_for(state.rules()),
         opponents,
         danger,
     }

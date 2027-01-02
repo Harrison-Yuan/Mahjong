@@ -202,7 +202,11 @@ fn commit_edge(route: RouteKind, distance: i8, value: u32, ukeire_total: u16, ct
 }
 
 /// 有效番值：无豆且番数不足点胡门槛时，只有自摸能兑现（按实测自摸占比打折）。
+/// 规则未启用通行证门槛（`pass_required_for_low_fan = false`）时点胡不受番数限制，直接按面值算。
 fn effective_value(value: u32, ctx: &RouteContext, rules: &RuleConfig) -> f32 {
+    if !rules.win_gate.pass_required_for_low_fan {
+        return value as f32;
+    }
     let gate = rules.win_gate.min_fan_by_discard;
     if ctx.has_pass || value >= gate {
         value as f32
@@ -371,17 +375,24 @@ pub fn recommend(options: &[RouteOption]) -> RouteAdvice {
 /// 一句话推荐理由（含概率与实测依据，可解释）。
 pub fn explain(o: &RouteOption, best_shanten: i8, ctx: &RouteContext, rules: &RuleConfig) -> String {
     let gate = rules.win_gate.min_fan_by_discard;
-    let gate_txt = if ctx.has_pass {
+    let pass_gate = rules.requires_pass_for_ron();
+    let gate_txt = if !rules.win_gate.pass_required_for_low_fan {
+        format!("点胡最低 {} 番（未启用通行证门槛）", rules.win_gate.min_fan_by_discard)
+    } else if ctx.has_pass {
         "有豆：任意番型可点胡".to_string()
     } else if o.value >= gate {
         format!("{} 番已满足点胡门槛（≥{} 番）", o.value, gate)
-    } else {
+    } else if gate > 0 {
         format!(
             "无豆时 {} 番不足点胡门槛（需 ≥{} 番），只能自摸兑现，折算约 {:.1} 番",
             o.value,
             gate,
             effective_value(o.value, ctx, rules)
         )
+    } else if pass_gate {
+        format!("无豆时需满足点胡门槛（需 ≥{} 番）", gate)
+    } else {
+        "点胡不受番数门槛限制".to_string()
     };
     let lag = o.distance - best_shanten;
     let speed_txt = if o.route == RouteKind::PingHu {
@@ -569,6 +580,29 @@ mod tests {
         assert!(
             commit_edge(RouteKind::QiDui, 1, 17, 32, &c) > commit_edge(RouteKind::QiDui, 1, 10, 32, &c)
         );
+    }
+
+    #[test]
+    fn pass_gate_off_stops_self_draw_discount() {
+        let mut rules = default_ruleset().clone();
+        rules.win_gate.pass_required_for_low_fan = false;
+        let c = ctx(55);
+        assert_eq!(effective_value(1, &c, &rules), 1.0);
+        assert!(effective_value(1, &c, default_ruleset()) < 1.0);
+        let opt = RouteOption {
+            route: RouteKind::PingHu,
+            value: 1,
+            distance: 1,
+            progress: 0.5,
+            available: true,
+            ukeire_total: 32,
+            arrive_pct: 50,
+            natural_pct: 50,
+            edge: 0.0,
+            note: String::new(),
+        };
+        let text = explain(&opt, 1, &c, &rules);
+        assert!(text.contains("未启用通行证门槛"), "{text}");
     }
 
     #[test]

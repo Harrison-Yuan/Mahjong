@@ -189,10 +189,22 @@ pub fn check_discard_gate(
     if exempt || fan_total >= gate.min_fan_by_discard {
         (true, None)
     } else {
-        let reason = format!(
-            "无通行证（豆）时点胡需 ≥{} 番，当前 {} 番，仅可自摸；可做杠获得通行证，或做 ≥{} 番牌型",
-            gate.min_fan_by_discard, fan_total, gate.min_fan_by_discard
-        );
+        let reason = if rules.requires_pass_for_ron() && rules.gang.grants_pass {
+            format!(
+                "无通行证（豆）时点胡需 ≥{} 番，当前 {} 番，仅可自摸；可做杠获得通行证，或做 ≥{} 番牌型",
+                gate.min_fan_by_discard, fan_total, gate.min_fan_by_discard
+            )
+        } else if rules.requires_pass_for_ron() {
+            format!(
+                "点胡需 ≥{} 番，当前 {} 番，仅可自摸；请把番数做到 ≥{} 番",
+                gate.min_fan_by_discard, fan_total, gate.min_fan_by_discard
+            )
+        } else {
+            format!(
+                "点胡需 ≥{} 番，当前 {} 番，仅可自摸",
+                gate.min_fan_by_discard, fan_total
+            )
+        };
         (false, Some(reason))
     }
 }

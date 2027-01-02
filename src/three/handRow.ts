@@ -1,15 +1,6 @@
 import * as THREE from 'three'
 import type { TableAssets } from './tableAssets'
-import {
-  DRAWN_GAP,
-  FACE_Z,
-  HAND_Z,
-  TILE_D,
-  TILE_H,
-  TILE_SPACING,
-  TILE_W,
-  handSlotX,
-} from './tableLayout'
+import { FACE_Z, HAND_Z, TILE_D, TILE_H, TILE_W, handSlotX } from './tableLayout'
 
 export interface HandHighlight {
   selectedTile: number | null
@@ -44,6 +35,13 @@ export interface HandTileRecord {
 const BASE_Y = TILE_H / 2 + 0.02
 /** 推倒时整排向桌心推进的距离：倒下后的牌摊在原来立牌的位置之内，不越出画面 */
 const FLAT_PUSH = 0.34
+/**
+ * 本家手牌后仰角（弧度）：俯视相机角度调高后，立正的牌只剩一片牌顶，
+ * 后仰后牌面正对相机（与截图里手牌「立着但不被压扁」的观感一致）。
+ */
+const SELF_LEAN = 1.1
+/** 本家手牌厚度缩放：薄牌更贴近真实手感，俯视时露出的牌顶窄条也不会显得笨重 */
+const SELF_THICKNESS = 0.55
 
 /**
  * 单个座位的手牌行。
@@ -56,6 +54,10 @@ export class HandRow {
   private separateLast = false
   /** 结算推倒亮牌：四家手牌全部翻到牌面朝上平躺 */
   private reveal = false
+  /** 本家立牌的后仰角：牌面朝向相机，推倒时从该角度继续倒向桌面 */
+  private readonly lean: number
+  /** 牌身厚度缩放（本家薄牌，对手保持原厚度） */
+  private readonly thickness: number
   /** 立着 / 推倒两个姿态，用 slerp 插值出倒下的过程 */
   private readonly qStand = new THREE.Quaternion()
   private readonly qFlat: THREE.Quaternion
@@ -76,8 +78,11 @@ export class HandRow {
     /** 推倒后再水平调转 180°：对家的牌摊向桌心时，本家才读得正 */
     flatYaw = 0,
   ) {
-    // 对手立牌紧贴排列，不留明显缝隙
-    this.spacing = isSelf ? TILE_SPACING : TILE_W - 0.018
+    // 四家立牌都紧贴排列，牌与牌之间不留缝隙
+    this.spacing = TILE_W - 0.018
+    this.lean = isSelf ? SELF_LEAN : 0
+    this.thickness = isSelf ? SELF_THICKNESS : 1
+    this.qStand.setFromEuler(new THREE.Euler(-this.lean, 0, 0))
     const qTip = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0))
     this.qFlat = flatYaw
       ? new THREE.Quaternion()
@@ -131,6 +136,7 @@ export class HandRow {
     // 本家随时可见；结算亮牌时新开的对手牌也要直接带牌面
     const { group, face } = this.assets.makeTile(this.isSelf || this.reveal ? kind : null, true)
     group.position.set(0, BASE_Y, HAND_Z)
+    group.scale.set(1, 1, this.thickness)
     this.seatGroup.add(group)
     const record: HandTileRecord = {
       kindIndex: kind,
@@ -163,6 +169,7 @@ export class HandRow {
       const shadow = new THREE.Mesh(this.assets.shadowGeo, shadowMat)
       shadow.rotation.x = -Math.PI / 2
       shadow.position.set(0, 0.013, HAND_Z)
+      shadow.scale.set(1, this.thickness, 1)
       shadow.renderOrder = 1
       this.seatGroup.add(shadow)
       const glow = new THREE.Mesh(this.assets.glowGeo, this.glowRecMat)
@@ -210,29 +217,29 @@ export class HandRow {
 
   /** 立牌 → 推倒的姿态：绕牌底边向桌心倒下（同时被往前推一档），全程牌身不陷进桌布 */
   private applyPose(rec: HandTileRecord) {
-    const th = rec.tilt * (Math.PI / 2)
+    const th = this.lean + rec.tilt * (Math.PI / 2 - this.lean)
+    const depth = TILE_D * this.thickness
     rec.group.quaternion.slerpQuaternions(this.qStand, this.qFlat, rec.tilt)
     rec.group.position.y =
-      0.02 + (TILE_H / 2) * Math.cos(th) + (TILE_D / 2) * Math.sin(th) + rec.lift
+      0.02 + (TILE_H / 2) * Math.cos(th) + (depth / 2) * Math.sin(th) + rec.lift
     rec.group.position.z = HAND_Z - FLAT_PUSH * rec.tilt
     if (rec.shadow) rec.shadow.position.z = rec.group.position.z
     if (rec.glow) rec.glow.position.z = rec.group.position.z
   }
 
   private relayout() {
-    const gap = this.separateLast ? DRAWN_GAP : 0
     // 推倒后牌是平躺的，间距略放宽，避免相邻牌面互相压边
     const spacing = this.reveal ? TILE_W + 0.03 : this.spacing
     const active = this.records.filter((r) => !r.removing)
     const count = active.length
     active.forEach((r, i) => {
-      r.targetX = handSlotX(i, count, spacing, gap)
+      r.targetX = handSlotX(i, count, spacing)
       this.placeNew(r)
     })
     this.records
       .filter((r) => r.removing)
       .forEach((r, j) => {
-        r.targetX = handSlotX(count + j, count, spacing, gap)
+        r.targetX = handSlotX(count + j, count, spacing)
         this.placeNew(r)
       })
   }
@@ -313,7 +320,7 @@ export class HandRow {
           r.shadowMat.opacity = 0.34 * (1 - t * 0.62)
           if (r.shadow) {
             const ss = 1 + t * 0.14
-            r.shadow.scale.set(ss, ss, 1)
+            r.shadow.scale.set(ss, ss * this.thickness, 1)
           }
         }
         this.applyPose(r)
@@ -331,7 +338,8 @@ export class HandRow {
       if (Math.abs(r.targetScale - r.scale) > 0.002) {
         r.scale += (r.targetScale - r.scale) * k
         if (Math.abs(r.targetScale - r.scale) <= 0.002) r.scale = r.targetScale
-        r.group.scale.setScalar(Math.max(0.001, r.scale))
+        const sc = Math.max(0.001, r.scale)
+        r.group.scale.set(sc, sc, sc * this.thickness)
         changed = true
       }
     }

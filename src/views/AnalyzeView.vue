@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AnalysisPanel from '../components/analyze/AnalysisPanel.vue'
 import TileBoard from '../components/analyze/TileBoard.vue'
 import {
@@ -9,6 +9,7 @@ import {
   type HandAnalysis,
   type TableView,
 } from '../api'
+import { ensureRulesets, selectedRulesetId } from '../composables/useRuleset'
 
 const SEAT_NAMES = ['本家', '下家', '对家', '上家']
 
@@ -37,7 +38,8 @@ async function onNewRound() {
   loading.value = true
   error.value = null
   try {
-    table.value = await newRound()
+    await ensureRulesets().catch(() => {})
+    table.value = await newRound(null, selectedRulesetId.value || null)
     await loadAnalysis()
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -74,6 +76,11 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+
+/** 顶栏切换规则预设：单局分析立刻按新预设重新发牌并分析 */
+watch(selectedRulesetId, (next, prev) => {
+  if (next && next !== prev) void onNewRound()
+})
 </script>
 
 <template>

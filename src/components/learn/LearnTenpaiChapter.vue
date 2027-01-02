@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import TileFace from '../common/TileFace.vue'
 import type { DrillKindKey, TenpaiStrategyView, WaitShapeView } from '../../api'
+import { selectedRulesetDetail } from '../../composables/useRuleset'
 
 const props = defineProps<{
   waitShapes: WaitShapeView[]
@@ -12,6 +13,8 @@ const props = defineProps<{
 const emit = defineEmits<{ (e: 'practice', kind: DrillKindKey): void }>()
 
 const wt = computed(() => props.strategy.waitTruth)
+/** 只有启用了通行证门槛的预设，才展示「有豆 vs 无豆」这组对照 */
+const showPassStats = computed(() => selectedRulesetDetail.value?.requiresPassForRon ?? true)
 
 /** 实测 − 理论，带符号两位小数（与 calibration theory 的偏差口径一致） */
 function bias(measured: number, theory: number): string {
@@ -287,7 +290,7 @@ const eightTileRow = computed(() => wt.value.buckets.find((b) => b.label === '�
         </div>
       </section>
 
-      <section class="block">
+      <section v-if="showPassStats" class="block">
         <h3 class="block-title">有豆 vs 无豆：通行证怎么放大收益</h3>
         <div class="compare-grid">
           <div

@@ -258,6 +258,9 @@ export interface VariantInfoView {
 }
 
 export interface CurriculumView {
+  /** 本次教学内容对应的规则预设（引擎按所选预设生成） */
+  rulesetId: string
+  rulesetName: string
   terms: TermView[]
   patterns: PatternLessonView[]
   waitShapes: WaitShapeView[]
@@ -275,7 +278,7 @@ export interface CurriculumView {
   variant: VariantInfoView
 }
 
-/** 获取系统教学内容（术语 / 牌型概率 / 听牌形态 / 策略） */
-export function getCurriculum(): Promise<CurriculumView> {
-  return invoke<CurriculumView>('get_curriculum')
+/** 获取系统教学内容（术语 / 牌型概率 / 听牌形态 / 策略），按所选规则预设生成 */
+export function getCurriculum(ruleset?: string | null): Promise<CurriculumView> {
+  return invoke<CurriculumView>('get_curriculum', { ruleset: ruleset ?? null })
 }

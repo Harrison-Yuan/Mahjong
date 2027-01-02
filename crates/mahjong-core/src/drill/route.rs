@@ -82,11 +82,15 @@ pub fn generate_route(seed: u64) -> RouteQuestion {
     generate_route_at(seed, Strength(4))
 }
 
+/// 强度版（兼容旧调用，使用默认规则预设）。
+pub fn generate_route_at(seed: u64, s: Strength) -> RouteQuestion {
+    generate_route_at_with(seed, s, default_ruleset())
+}
+
 /// 低强度只练最容易看出的两条路线（平胡 / 七对），且要求手牌已经不远（≤1 向听）；
 /// 第 7 档只出「该瞄准却不该锁死」的取舍局（target ≠ action）。
-pub fn generate_route_at(seed: u64, s: Strength) -> RouteQuestion {
+pub fn generate_route_at_with(seed: u64, s: Strength, rules: &RuleConfig) -> RouteQuestion {
     const ROUTE_POOL_EASY: [RouteKind; 2] = [RouteKind::PingHu, RouteKind::QiDui];
-    let rules = default_ruleset();
     let pool: &[RouteKind] = if s.easy() {
         &ROUTE_POOL_EASY
     } else {
@@ -110,7 +114,7 @@ pub fn generate_route_at(seed: u64, s: Strength) -> RouteQuestion {
                 RouteKind::DaDuiZi => make_daduizi(&mut rng),
                 RouteKind::QingYiSe => make_qingyise(&mut rng),
             };
-            let (best, options, advice) = evaluate_route(&tiles, &rules);
+            let (best, options, advice) = evaluate_route(&tiles, rules);
             if advice.ambiguous || advice.target != want {
                 continue;
             }
@@ -135,7 +139,7 @@ pub fn generate_route_at(seed: u64, s: Strength) -> RouteQuestion {
     }
     // 兜底：随机手牌
     let tiles = sorted_first_tiles(seed, 13);
-    let (best, options, advice) = evaluate_route(&tiles, &rules);
+    let (best, options, advice) = evaluate_route(&tiles, rules);
     RouteQuestion {
         tiles,
         best_shanten: best,

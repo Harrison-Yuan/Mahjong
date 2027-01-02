@@ -5,11 +5,9 @@ export const TILE_W = 0.72
 export const TILE_H = 0.96
 export const TILE_D = 0.3
 export const FACE_Z = TILE_D / 2 + 0.022
-export const TILE_SPACING = 0.78
-/** 刚摸进的牌与理好手牌之间的额外间距 */
-export const DRAWN_GAP = 0.42
 export const SEAT_RADIUS = 5.55
-export const TABLE_SIZE = 13.8
+/** 桌面铺满取景范围：俯视取景 + 超宽横屏时四周也只看到桌布，不露出背景底色 */
+export const TABLE_SIZE = 80
 /** 小牌（牌河 / 副露）缩放比例 */
 export const FLAT_SCALE = 0.82
 export const DISCARD_COLS = 7
@@ -54,11 +52,9 @@ export function layoutFlat(group: THREE.Group, scale: number) {
   group.position.y = (TILE_D / 2) * scale + 0.02
 }
 
-/** 手牌在座位局部坐标里的横向位置：整体居中，数量变化时各牌平滑向内收。
- * tailGap 给最右一张（刚摸进的牌）额外留白，并整体回移保持居中。 */
-export function handSlotX(index: number, count: number, spacing: number, tailGap = 0): number {
-  const base = (index - (count - 1) / 2) * spacing
-  return index < count - 1 ? base - tailGap / 2 : base + tailGap / 2
+/** 手牌在座位局部坐标里的横向位置：整体居中，数量变化时各牌平滑向内收 */
+export function handSlotX(index: number, count: number, spacing: number): number {
+  return (index - (count - 1) / 2) * spacing
 }
 
 /** 牌河第 idx 张弃牌的座位局部坐标 */

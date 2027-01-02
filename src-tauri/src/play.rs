@@ -8,7 +8,7 @@ use mahjong_core::coach::{self, CoachAdvice};
 use mahjong_core::fan::ScoreSheet;
 use mahjong_core::hand::{Meld, MeldKind};
 use mahjong_core::replay::{self, ReplayRecord, ReplayStats};
-use mahjong_core::rules::{default_ruleset, ChickenConfig, FanConfig, GangConfig, RuleConfig};
+use mahjong_core::rules::{ChickenConfig, FanConfig, GangConfig, RuleConfig};
 use mahjong_core::settle::{Outcome, Settlement};
 use mahjong_core::state::{
     apply, legal_actions, start_hand, Action, ClaimKind, GameEvent, Phase, Seat, TableState,
@@ -701,11 +701,16 @@ fn advance_bots(state: &mut TableState) {
     }
 }
 
-/// 开一局对局演练（本家 vs 3 个专家级 Bot）。
+/// 开一局对局演练（本家 vs 3 个专家级 Bot），`ruleset` 选择规则预设。
 #[tauri::command]
-pub fn start_play(seed: Option<u64>, state: State<'_, PlayState>) -> PlayStateView {
+pub fn start_play(
+    seed: Option<u64>,
+    ruleset: Option<String>,
+    state: State<'_, PlayState>,
+) -> PlayStateView {
     let seed = seed.unwrap_or_else(crate::generate_seed);
-    let mut table = start_hand(default_ruleset().id.as_str(), seed, None, 0);
+    let rules = crate::resolve_ruleset(ruleset.as_deref());
+    let mut table = start_hand(rules.id.as_str(), seed, None, 0);
     advance_bots(&mut table);
     let view = play_view(&table);
     *state.table.lock().expect("play mutex poisoned") = Some(table);
@@ -796,10 +801,10 @@ pub fn get_play_read(state: State<'_, PlayState>) -> Option<TableReadView> {
     })
 }
 
-/// 牌型图鉴数据（番种 / 附加番 / 鸡 / 豆规则）。
+/// 牌型图鉴数据（番种 / 附加番 / 鸡 / 豆规则），按所选规则预设返回。
 #[tauri::command]
-pub fn get_fan_catalog() -> FanCatalogView {
-    let rules: &RuleConfig = default_ruleset();
+pub fn get_fan_catalog(ruleset: Option<String>) -> FanCatalogView {
+    let rules: &RuleConfig = crate::resolve_ruleset(ruleset.as_deref());
     FanCatalogView {
         ruleset: rules.id.clone(),
         name: rules.name.clone(),

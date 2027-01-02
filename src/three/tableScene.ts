@@ -146,6 +146,8 @@ export class MahjongTableScene {
     this.scene.add(fill)
 
     // 桌面：绒布纹理铺满取景区域（不画木框，把空间让给牌面）
+    // 贴图重复次数随桌面尺寸放大，保持每单位面积的绒布颗粒密度不变
+    this.assets.feltTex.repeat.set(TABLE_SIZE / 3.45, TABLE_SIZE / 3.45)
     const tableMat = new THREE.MeshStandardMaterial({
       map: this.assets.feltTex,
       color: 0xd6e6dc,
@@ -432,26 +434,29 @@ export class MahjongTableScene {
     this.requestRender()
   }
 
-  /** 低俯角（接近平视）自动取景：保证本家手牌、对家手牌和桌面四角都在画面内 */
+  /** 高角度俯视自动取景（对齐实战牌桌截图视角）：本家后仰手牌贴底、对家手牌贴顶、左右立牌沿两侧，桌布铺满整屏 */
   private fitCamera(aspect: number) {
     const cam = this.camera
     const portrait = aspect < 1
-    cam.fov = portrait ? 46 : 38
-    const elevDeg = portrait ? 34 : 32
+    cam.fov = portrait ? 46 : 56
+    const elevDeg = portrait ? 34 : 55
     const elev = THREE.MathUtils.degToRad(elevDeg)
     const dir = new THREE.Vector3(0, Math.sin(elev), Math.cos(elev))
     const target = new THREE.Vector3(0, 0.6, 0.3)
     let dist = 20
 
-    // 取景采样点：两家手牌顶部 + 牌桌边缘，桌面四角允许略微出框以放大牌面
-    const samples: THREE.Vector3[] = []
-    for (const sx of [-5.45, 5.45]) {
-      for (const sz of [-6.25, 6.25]) samples.push(new THREE.Vector3(sx, 1.15, sz))
-    }
-    for (const s of [-6.15, 6.15]) {
-      samples.push(new THREE.Vector3(s, 0, 0))
-      samples.push(new THREE.Vector3(0, 0, s))
-    }
+    // 取景采样点：近端手牌前缘（后仰后最靠近相机、画面最低点）、远端手牌顶边与左右立牌外沿；
+    // 桌面四角不再入框，桌布铺满整屏（贴近实战牌桌的取景）
+    const samples: THREE.Vector3[] = [
+      new THREE.Vector3(-4.95, 0.17, 6.57),
+      new THREE.Vector3(4.95, 0.17, 6.57),
+      new THREE.Vector3(-4.6, 0.98, -6.25),
+      new THREE.Vector3(4.6, 0.98, -6.25),
+      new THREE.Vector3(-6.28, 0.98, -4.5),
+      new THREE.Vector3(-6.28, 0.98, 4.5),
+      new THREE.Vector3(6.28, 0.98, -4.5),
+      new THREE.Vector3(6.28, 0.98, 4.5),
+    ]
 
     const v = new THREE.Vector3()
     for (let i = 0; i < 6; i++) {

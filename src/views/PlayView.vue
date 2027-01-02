@@ -24,6 +24,7 @@ import {
 } from '../api'
 import { loadReplays, saveReplay } from '../composables/useReplayHistory'
 import { usePlayKeyboard } from '../composables/usePlayKeyboard'
+import { ensureRulesets, selectedRulesetId } from '../composables/useRuleset'
 import { groupSettleLines } from '../settlement'
 import { actionLabel, handWithDrawnLast } from '../components/play/playHelpers'
 import '../styles/play/base.css'
@@ -281,7 +282,8 @@ async function onNewGame() {
   error.value = null
   lastEval.value = null
   try {
-    state.value = await startPlay()
+    await ensureRulesets().catch(() => {})
+    state.value = await startPlay(null, selectedRulesetId.value || null)
     selectedTile.value = null
     await refreshCoach()
   } catch (e) {
@@ -293,6 +295,7 @@ async function onNewGame() {
 
 onMounted(async () => {
   try {
+    await ensureRulesets().catch(() => {})
     const existing = await getPlayState()
     if (existing) {
       state.value = existing

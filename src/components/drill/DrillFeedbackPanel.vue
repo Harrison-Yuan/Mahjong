@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import type { DrillFeedbackView, DrillQuestionView } from '../../api'
+import { selectedRulesetDetail } from '../../composables/useRuleset'
 import TileFace from '../common/TileFace.vue'
 import DrillShantenBreakdown from './DrillShantenBreakdown.vue'
 
@@ -147,15 +148,41 @@ const discardTrace = computed(() => {
 /** 多搭取舍题：进张打平，判据要下钻到分块质量 */
 const isMultiDiscard = computed(() => discardFeedback.value?.pattern === '多搭取舍')
 
+/** 题面门槛提示：数值与开关读自当前规则预设，不写死 */
 const gateBadge = computed(() => {
   const fb = fanFeedback.value
   if (!fb) return { text: '', ok: false }
-  if (props.question.selfDraw) return { text: '自摸不限番', ok: true }
+  const d = selectedRulesetDetail.value
+  const gate = d?.winGate.minFanByDiscard ?? 0
+  const selfGate = d?.winGate.minFanBySelfDraw ?? 1
+  if (props.question.selfDraw) {
+    return { text: `自摸最低 ${selfGate} 番`, ok: fb.canWinBySelfDraw }
+  }
+  if (d && !d.winGate.passRequiredForLowFan) {
+    return { text: `点胡最低 ${gate} 番`, ok: fb.canWinByDiscard }
+  }
   if (props.question.hasPass) return { text: '有豆 · 点胡不限番', ok: true }
   return fb.canWinByDiscard
-    ? { text: '无豆 · ≥5 番可点胡', ok: true }
-    : { text: '无豆 · 不足 5 番只能自摸', ok: false }
+    ? { text: `无豆 · ≥${gate} 番可点胡`, ok: true }
+    : { text: `无豆 · 不足 ${gate} 番只能自摸`, ok: false }
 })
+
+const gateNote = computed(() => {
+  const d = selectedRulesetDetail.value
+  if (!d) return ''
+  const gate = d.winGate.minFanByDiscard
+  const selfGate = d.winGate.minFanBySelfDraw
+  if (!d.winGate.passRequiredForLowFan) {
+    return `门槛：点胡需 ≥${gate} 番、自摸需 ≥${selfGate} 番（本预设未启用通行证门槛）。`
+  }
+  return d.gangGrantsPass
+    ? `门槛：无豆时点胡需 ≥${gate} 番，自摸需 ≥${selfGate} 番；有豆（任意杠）点胡不限番。`
+    : `门槛：点胡需 ≥${gate} 番，自摸需 ≥${selfGate} 番。`
+})
+
+const gateStepLabel = computed(() =>
+  selectedRulesetDetail.value?.winGate.passRequiredForLowFan ? '点胡门槛' : '和牌门槛',
+)
 
 onMounted(() => {
   // 手机上把“对/错 + 结论”滚到眼前，下一题按钮在底部操作坞随时可点
@@ -388,7 +415,7 @@ onMounted(() => {
     <div v-if="fanFeedback" class="candidates">
       <p class="method-note">
         <b>怎么算</b>：先把这手牌说成一个名字 → 能合成更贵的名字就用贵的（低名不再重复计）→
-        自摸等小项逐条加 → 最后比通行证门槛。本题 {{ fanTrace }}。
+        自摸等小项逐条加 → 最后比{{ gateStepLabel }}。本题 {{ fanTrace }}。
       </p>
       <div class="candidate-head-row">
         <span>
@@ -417,9 +444,7 @@ onMounted(() => {
           </tbody>
         </table>
       </div>
-      <p class="route-note">
-        门槛：无豆时点胡需 ≥5 番（大对子及以上），自摸任意番型可胡；有豆（任意杠）点胡不限番。
-      </p>
+      <p class="route-note">{{ gateNote }}</p>
     </div>
 
     <!-- 对手推测：作答后揭示三家真实手牌 -->

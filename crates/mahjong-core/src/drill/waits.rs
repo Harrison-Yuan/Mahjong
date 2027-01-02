@@ -262,10 +262,14 @@ pub fn generate_waits(seed: u64) -> WaitsQuestion {
     generate_waits_at(seed, Strength(4))
 }
 
-/// 强度版：低强度只出基础五型（两面 / 双碰 / 嵌张 / 边张 / 单钓），
-/// 高强度优先出多面听与七对单钓这类容易漏听的形状，第 7 档只出后三种。
+/// 强度版（兼容旧调用，使用默认规则预设）。
 pub fn generate_waits_at(seed: u64, s: Strength) -> WaitsQuestion {
-    let rules = default_ruleset();
+    generate_waits_at_with(seed, s, default_ruleset())
+}
+
+/// 强度版 + 指定规则预设：低强度只出基础五型（两面 / 双碰 / 嵌张 / 边张 / 单钓），
+/// 高强度优先出多面听与七对单钓这类容易漏听的形状，第 7 档只出后三种。
+pub fn generate_waits_at_with(seed: u64, s: Strength, rules: &RuleConfig) -> WaitsQuestion {
     let pool: &[&str] = if s.easy() {
         &WAIT_PATTERNS[0..5]
     } else if s.deep() {
@@ -285,7 +289,7 @@ pub fn generate_waits_at(seed: u64, s: Strength) -> WaitsQuestion {
         let Some(tiles) = shaped_multi_wait(&mut rng, want) else {
             continue;
         };
-        if let Some(q) = build_waits(&tiles, &rules) {
+        if let Some(q) = build_waits(&tiles, rules) {
             if q.pattern == want {
                 return q;
             }
@@ -294,12 +298,12 @@ pub fn generate_waits_at(seed: u64, s: Strength) -> WaitsQuestion {
     // 兜底：随机听牌手牌，题型按实际形状标注
     for offset in 0..20000u64 {
         let tiles = sorted_first_tiles(mixed_seed(seed, offset + 200_000), 13);
-        if let Some(q) = build_waits(&tiles, &rules) {
+        if let Some(q) = build_waits(&tiles, rules) {
             return q;
         }
     }
     let fallback: Vec<Tile> = WAITS_FALLBACK_TILES.iter().map(|&i| Tile(i)).collect();
-    build_waits(&fallback, &rules).expect("固定兜底听口题必须成立")
+    build_waits(&fallback, rules).expect("固定兜底听口题必须成立")
 }
 
 /// 听口识别判分：`chosen_mask` 为 27 位牌种位图（bit i = Tile(i)）。

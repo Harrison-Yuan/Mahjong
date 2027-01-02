@@ -4,6 +4,7 @@
 id = "zhuaji_guiyang_online"
 name = "贵阳捉鸡（线上兼容）"
 summary = "通例基础上采用平台变体番值（天胡 33 / 地胡 23 / 清七对 17 / 七对 7）"
+tile_set = "108 张（万 / 筒 / 条，无字牌）；不能吃，可碰、杠"
 is_default = false
 
 players = 4

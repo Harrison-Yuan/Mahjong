@@ -6,7 +6,7 @@ use super::Strength;
 use crate::bot::{Bot, ExpertBot};
 use crate::hand::HandView;
 use crate::read;
-use crate::rules::default_ruleset;
+use crate::rules::{default_ruleset, RuleConfig};
 use crate::shanten;
 use crate::state::{apply_trusted, start_hand, Phase, Seat, TableState};
 use crate::tile::{Tile, KIND_COUNT};
@@ -23,8 +23,13 @@ pub fn generate_defense(seed: u64) -> DefenseQuestion {
     generate_defense_at(seed, Strength(4))
 }
 
-/// 强度版：低强度只练「选最安全的一张」，高强度练收手判断与危险牌识别，第 7 档只练「该不该收手」。
+/// 强度版（兼容旧调用，使用默认规则预设）。
 pub fn generate_defense_at(seed: u64, s: Strength) -> DefenseQuestion {
+    generate_defense_at_with(seed, s, default_ruleset())
+}
+
+/// 强度版 + 指定规则预设：低强度只练「选最安全的一张」，高强度练收手判断与危险牌识别，第 7 档只练「该不该收手」。
+pub fn generate_defense_at_with(seed: u64, s: Strength, rules: &RuleConfig) -> DefenseQuestion {
     let pool: &[&str] = if s.easy() {
         &DEFENSE_PATTERNS[0..1]
     } else if s.deep() {
@@ -51,7 +56,7 @@ pub fn generate_defense_at(seed: u64, s: Strength) -> DefenseQuestion {
         let mut alt: Option<DefenseQuestion> = None;
         for offset in 0..200u64 {
             let mixed = mixed_seed(seed, offset + round * 5_000);
-            let Some(st) = advance_to_defense(mixed) else {
+            let Some(st) = advance_to_defense(mixed, rules) else {
                 continue;
             };
             if let Some(q) = try_defense_on(&st, want, min_threat) {
@@ -88,8 +93,7 @@ pub fn generate_defense_at(seed: u64, s: Strength) -> DefenseQuestion {
 
 /// 推进一个牌局到「可出防守题」的局面：轮到本家、牌河 ≥8 张、已进入中盘或末盘，
 /// 且本家 14 张暗手无副露（题面不用额外展示本家副露）。
-fn advance_to_defense(seed: u64) -> Option<TableState> {
-    let rules = default_ruleset();
+fn advance_to_defense(seed: u64, rules: &RuleConfig) -> Option<TableState> {
     let bot = ExpertBot::default();
     let mut st = start_hand(rules.id.as_str(), seed, None, 0);
     let mut steps = 0;
@@ -105,8 +109,8 @@ fn advance_to_defense(seed: u64) -> Option<TableState> {
             break;
         }
         let Some(seat) = st.acting_seat() else { break };
-        let action = bot.choose(&st, &rules, seat);
-        if apply_trusted(&mut st, &rules, seat, action).is_err() {
+        let action = bot.choose(&st, rules, seat);
+        if apply_trusted(&mut st, rules, seat, action).is_err() {
             break;
         }
         steps += 1;
@@ -304,7 +308,7 @@ fn try_defense_on(st: &TableState, pattern: &str, min_threat: i64) -> Option<Def
         opponents,
         wall_remaining: st.wall_remaining().min(255) as u8,
         stage_label: clock.stage.label().to_string(),
-        stage_focus: clock.stage.focus().to_string(),
+        stage_focus: clock.stage.focus_for(st.rules()),
         pattern: pattern.to_string(),
         candidates,
         answer_tile,

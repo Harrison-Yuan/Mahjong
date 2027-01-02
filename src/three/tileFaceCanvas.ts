@@ -422,6 +422,20 @@ export function createTileFaceCanvas(kindIndex: number): HTMLCanvasElement {
   ctx.fillStyle = '#f5edda'
   ctx.fillRect(0, 0, DESIGN_W, DESIGN_H)
 
+  // 牌面左缘的内阴影：牌紧贴成排时在牌与牌之间压出一条界线（光从右上方来，保持很浅）
+  const seam = ctx.createLinearGradient(0, 0, 7, 0)
+  seam.addColorStop(0, 'rgba(30, 36, 30, 0.26)')
+  seam.addColorStop(0.45, 'rgba(30, 36, 30, 0.1)')
+  seam.addColorStop(1, 'rgba(30, 36, 30, 0)')
+  ctx.fillStyle = seam
+  ctx.fillRect(0, 0, 7, DESIGN_H)
+  // 右缘同样压一点很浅的边，避免相邻两牌一侧过亮
+  const seamR = ctx.createLinearGradient(DESIGN_W, 0, DESIGN_W - 3, 0)
+  seamR.addColorStop(0, 'rgba(30, 36, 30, 0.1)')
+  seamR.addColorStop(1, 'rgba(30, 36, 30, 0)')
+  ctx.fillStyle = seamR
+  ctx.fillRect(DESIGN_W - 3, 0, 3, DESIGN_H)
+
   const suit = Math.floor(kindIndex / 9)
   const rank = (kindIndex % 9) + 1
   if (suit === 0) drawWan(ctx, rank)

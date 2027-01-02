@@ -86,12 +86,6 @@
   justify-content: flex-end;
 }
 
-.seat-hud--bottom {
-  bottom: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-
 /* 放大倍率标签：右下角空桌布带上，点一下回到默认取景 */
 .zoom-tag {
   position: absolute;
@@ -114,7 +108,7 @@
   border-color: rgba(244, 214, 148, 0.78);
 }
 
-/* 最新一手：别家刚打的牌、本家刚摸的牌，直接把牌面摊在座位标签里 */
+/* 最新一手：别家刚打的牌，直接把牌面摊在座位标签里 */
 .hud-latest {
   display: inline-flex;
   align-items: center;
@@ -140,15 +134,6 @@
   border-radius: 999px;
   background: rgba(226, 106, 106, 0.88);
   color: #fff;
-}
-
-.hud-latest--drawn {
-  border-color: rgba(240, 210, 140, 0.7);
-  background: rgba(240, 210, 140, 0.18);
-}
-
-.hud-latest--drawn .hud-latest-label {
-  color: #f0d28c;
 }
 
 @keyframes hud-pop {

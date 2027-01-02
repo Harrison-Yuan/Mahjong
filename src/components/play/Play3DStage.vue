@@ -12,6 +12,13 @@ import type {
   TableReadView,
 } from '../../api'
 import { barWidth, dangerClass, latestDiscard } from './playHelpers'
+import { selectedRulesetDetail } from '../../composables/useRuleset'
+
+/** 鸡牌说明读当前规则预设（鸡番不是固定 1 / 2 番） */
+const chickenLegend = computed(() => {
+  const c = selectedRulesetDetail.value?.chicken
+  return c ? `幺鸡 ${c.yaojiFan} 番 · 乌骨鸡 ${c.wugujiFan} 番` : '鸡牌'
+})
 
 const props = defineProps<{
   state: PlayStateView
@@ -46,7 +53,6 @@ const emit = defineEmits<{
 const topLast = computed(() => latestDiscard(props.top))
 const leftLast = computed(() => latestDiscard(props.left))
 const rightLast = computed(() => latestDiscard(props.right))
-const drawn = computed(() => props.state.drawnTile)
 /** 双指放大的当前倍率，>1 时给一个可点的复位标签 */
 const zoom = ref(1)
 const tableRef = ref<InstanceType<typeof PlayTable3D> | null>(null)
@@ -246,26 +252,6 @@ const dangerTitle = computed(() => {
         title="下家优先防：他紧接着摸你打出的下一张，点炮给他的概率与代价最高（座位权重 ×1.15）"
       ></span>
     </div>
-    <div class="seat-hud seat-hud--bottom" :class="{ 'seat-hud--active': state.current === 0 && !settlement }">
-      <div class="pseat-head">
-        <span class="pseat-name">本家</span>
-        <span v-if="self.isDealer" class="dealer-badge">庄</span>
-        <span v-if="self.declaredTing" class="tag tag--gold">报听</span>
-        <span v-if="self.hasPass" class="tag tag--green">有豆</span>
-        <span v-if="self.passedWin" class="tag tag--pass">过水</span>
-        <span class="muted">{{ self.handCount }} 张</span>
-        <span v-if="drawn" class="hud-latest hud-latest--drawn" title="刚从牌墙摸进的一张，已单独放在手牌最右">
-          <span class="hud-latest-label">刚摸</span>
-          <TileFace
-            :index="drawn.index"
-            :suit="drawn.suit"
-            :rank="drawn.rank"
-            size="xs"
-          />
-        </span>
-      </div>
-    </div>
-
     <!-- 决策条：浮在本家手牌正上方，碰 / 杠 / 胡 / 过 与打出确认都在牌眼前点 -->
     <PlayActionBar
       :human-turn="humanTurn"
@@ -300,7 +286,7 @@ const dangerTitle = computed(() => {
           <span v-if="state.chickens.goldYaoji" class="tag tag--gold">金幺鸡</span>
           <span v-if="state.chickens.goldWuguji" class="tag tag--gold">金乌骨鸡</span>
         </template>
-        <span v-else class="center-chicken-tile" title="幺鸡 1 番 · 乌骨鸡 2 番">鸡 —</span>
+        <span v-else class="center-chicken-tile" :title="chickenLegend">鸡 —</span>
       </div>
     </div>
 

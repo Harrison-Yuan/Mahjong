@@ -9,6 +9,13 @@ import ReplayView from './views/ReplayView.vue'
 import type { DrillKindKey } from './api'
 import { useDrillProgress } from './composables/useDrillProgress'
 import { RANK_DRILL_KINDS, rankShortName, useRank } from './composables/useRank'
+import {
+  availableRulesets,
+  ensureRulesets,
+  selectedRuleset,
+  selectedRulesetId,
+  setRuleset,
+} from './composables/useRuleset'
 
 type Mode = 'learn' | 'drill' | 'play' | 'replay' | 'rank'
 
@@ -39,6 +46,16 @@ const rank = useRank({
   stats: () => progress.value.stats,
   isMastered: (k) => progress.value.isMastered(k),
 })
+const brandSub = computed(() =>
+  selectedRuleset.value
+    ? `${selectedRuleset.value.name} · 系统学习与实战训练`
+    : '系统学习与实战训练',
+)
+
+function onRulesChange(e: Event) {
+  setRuleset((e.target as HTMLSelectElement).value)
+}
+
 const chipName = computed(() => rankShortName(rank.rank.value.name))
 const chipPct = computed(() => Math.round(rank.metRatio.value * 100))
 const chipTitle = computed(
@@ -59,6 +76,7 @@ watch(mode, () => {
 onMounted(() => {
   window.addEventListener('keydown', onGlobalKey)
   void rank.refresh()
+  void ensureRulesets().catch(() => {})
 })
 
 onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey))
@@ -95,10 +113,22 @@ function onGlobalKey(e: KeyboardEvent) {
         <span class="logo" aria-hidden="true">麻</span>
         <div>
           <h1>巅峰麻将</h1>
-          <p>贵州捉鸡 · 系统学习与实战训练</p>
+          <p>{{ brandSub }}</p>
         </div>
       </div>
       <div class="actions">
+        <label
+          v-if="availableRulesets.length"
+          class="rules-pick"
+          :title="selectedRuleset?.summary ?? '切换规则预设'"
+        >
+          <span class="rules-pick-label">规则</span>
+          <select :value="selectedRulesetId" aria-label="规则预设" @change="onRulesChange">
+            <option v-for="r in availableRulesets" :key="r.id" :value="r.id">
+              {{ r.name }}
+            </option>
+          </select>
+        </label>
         <button
           type="button"
           class="rank-chip"
@@ -260,6 +290,41 @@ function onGlobalKey(e: KeyboardEvent) {
 }
 
 /* 常驻段位 chip：跟着顶栏胶囊风格，窄屏收成小徽章 */
+/* 规则预设选择器：预设清单来自引擎 data/rules/*.toml，前端只负责展示与持久化 */
+.rules-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  font-size: 12.5px;
+  color: var(--ink-dim);
+}
+
+.rules-pick-label {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.rules-pick select {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  padding: 3px 2px;
+  cursor: pointer;
+  max-width: 190px;
+}
+
+.rules-pick select:focus-visible {
+  outline: 2px solid var(--gold-border);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
 .rank-chip {
   display: inline-flex;
   align-items: center;
@@ -494,6 +559,16 @@ kbd {
 
   .mode-tab:active {
     filter: brightness(0.96);
+  }
+
+  .rules-pick {
+    padding: 3px 6px 3px 9px;
+    font-size: 11.5px;
+    max-width: 160px;
+  }
+
+  .rules-pick select {
+    max-width: 118px;
   }
 
   .rank-chip {

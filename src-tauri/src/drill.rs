@@ -460,15 +460,23 @@ pub struct StrengthProfileView {
 
 /// 生成下一题（`kind`: "shanten" 看向听 / "discard" 快速下叫 / "defense" 防守与收手 …）。
 /// `level`：出题强度 1..=7，跟随玩家段位（缺省 4 = 不筛题型）。
+/// `ruleset`：规则预设 id，算番 / 听口 / 路线 / 读牌 / 防守题按所选规则生成。
 #[tauri::command]
 pub fn next_drill(
     kind: String,
     seed: Option<u64>,
     level: Option<u8>,
+    ruleset: Option<String>,
     state: State<'_, DrillState>,
 ) -> DrillQuestionView {
     let seed = seed.unwrap_or_else(crate::generate_seed);
-    let drill = drill::generate_at(parse_kind(&kind), seed, level.unwrap_or(4).clamp(1, 7));
+    let rules = crate::resolve_ruleset(ruleset.as_deref());
+    let drill = drill::generate_at_with(
+        parse_kind(&kind),
+        seed,
+        level.unwrap_or(4).clamp(1, 7),
+        rules,
+    );
     let view = view_question(&drill);
     *state.current.lock().expect("drill mutex poisoned") = Some(drill);
     view

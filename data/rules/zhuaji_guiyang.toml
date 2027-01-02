@@ -4,6 +4,7 @@
 id = "zhuaji_guiyang"
 name = "贵阳捉鸡（通例）"
 summary = "108 张 · 只能碰杠 · 独胜制 · 豆豆通行证 · 翻牌定鸡 · 不做定缺"
+tile_set = "108 张（万 / 筒 / 条，无字牌）；不能吃，可碰、杠"
 is_default = true
 
 players = 4

@@ -143,6 +143,8 @@ pub struct WaitsFeedback {
 
 #[derive(Clone, Debug)]
 pub struct FanQuestion {
+    /// 出题时使用的规则预设 id（算番题按所选规则的番值 / 门槛判分，复习同 seed 也不会串）
+    pub ruleset_id: String,
     /// 14 张和牌手牌（已排序）
     pub tiles: Vec<Tile>,
     pub win_tile: Tile,

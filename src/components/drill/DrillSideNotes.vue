@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { DrillKindKey } from '../../api'
-import { DRILL_META } from './meta'
+import { selectedRulesetDetail } from '../../composables/useRuleset'
+import { buildDrillMeta } from './meta'
 
 const props = withDefaults(defineProps<{ kind: DrillKindKey; expanded?: boolean }>(), {
   expanded: false,
 })
 
-/** 当前题型自己的算法：一步一个动作，跟着做完就得到答案 */
-const meta = computed(() => DRILL_META.find((m) => m.key === props.kind) ?? DRILL_META[0])
+/** 当前题型自己的算法（数值 / 门槛取自当前规则预设）：一步一个动作，跟着做完就得到答案 */
+const meta = computed(() => {
+  const list = buildDrillMeta(selectedRulesetDetail.value)
+  return list.find((m) => m.key === props.kind) ?? list[0]
+})
 </script>
 
 <template>

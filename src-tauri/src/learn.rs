@@ -277,6 +277,8 @@ pub struct VariantInfoView {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CurriculumView {
+    pub ruleset_id: String,
+    pub ruleset_name: String,
     pub terms: Vec<TermView>,
     pub patterns: Vec<PatternLessonView>,
     pub wait_shapes: Vec<WaitShapeView>,
@@ -318,11 +320,14 @@ fn bucket_view(b: &learn::TenpaiBucket) -> TenpaiBucketView {
     }
 }
 
-/// 获取系统教学全部内容（术语 / 牌型概率 / 听牌形态 / 策略）。
+/// 获取系统教学全部内容（术语 / 牌型概率 / 听牌形态 / 策略），按所选规则预设生成。
 #[tauri::command]
-pub fn get_curriculum() -> CurriculumView {
-    let c = learn::curriculum();
+pub fn get_curriculum(ruleset: Option<String>) -> CurriculumView {
+    let rules = crate::resolve_ruleset(ruleset.as_deref());
+    let c = learn::curriculum_for_rules(rules);
     CurriculumView {
+        ruleset_id: c.ruleset_id.clone(),
+        ruleset_name: c.ruleset_name.clone(),
         terms: c
             .terms
             .iter()
