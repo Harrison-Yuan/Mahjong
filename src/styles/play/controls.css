@@ -436,6 +436,344 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
+.settle-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ── 桌面内的结算明细卡片：浮在牌桌上，四家各一行的紧凑信息条（图文结合） ── */
+.settle-board {
+  position: absolute;
+  z-index: 8;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(94%, 840px);
+  max-height: 88%;
+  overflow-y: auto;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(253, 250, 242, 0.96);
+  border: 1px solid var(--gold-border);
+  box-shadow: 0 14px 36px rgba(8, 16, 12, 0.42);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: var(--ink);
+}
+
+.settle-board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.settle-board-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.settle-board-mark {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: #3a2806;
+  background: linear-gradient(180deg, #f1d494, #cb9c4a);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.settle-board-heading {
+  min-width: 0;
+}
+
+.settle-board-heading h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settle-board-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+.settle-board-tile {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.settle-board-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settle-board-btn {
+  padding: 5px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+
+.settle-board-close {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: var(--ink-dim);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.settle-board-close:hover {
+  color: var(--ink);
+  border-color: var(--gold-border);
+}
+
+.settle-board-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--card-soft);
+}
+
+.settle-board-fans,
+.settle-board-chicken {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.settle-board-cap {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--gold);
+}
+
+.settle-board-arrow {
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+.fan-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fan-pill b {
+  margin-left: 2px;
+  color: var(--gold);
+}
+
+.fan-pill--add {
+  border-style: dashed;
+}
+
+.fan-pill--gold {
+  border-color: transparent;
+  background: linear-gradient(180deg, #ffe6ad, #f0c274);
+  color: #7a3c10;
+  font-weight: 800;
+}
+
+.settle-board-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.settle-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: var(--card-soft);
+  border: 1px solid transparent;
+}
+
+.settle-row--winner {
+  border-color: var(--gold-border);
+  background: var(--gold-bg);
+}
+
+.settle-row--self {
+  box-shadow: inset 0 0 0 1px rgba(138, 90, 24, 0.16);
+}
+
+.settle-seat {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fdfaf2;
+  background: linear-gradient(180deg, #4d7a63, #2f5a45);
+}
+
+.settle-row--self .settle-seat {
+  color: #2c1d04;
+  background: linear-gradient(180deg, #e8c57c, #b8893c);
+}
+
+.settle-state {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--line);
+  color: var(--ink-dim);
+}
+
+.settle-state.is-win {
+  background: #f3d9a2;
+  color: var(--gold);
+}
+
+.settle-state.is-ting {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.settle-chips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.settle-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.settle-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px 2px 2px;
+  border-radius: 7px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.settle-chip-ico {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #fff8ec;
+  background: #b98e42;
+}
+
+.settle-chip--gang .settle-chip-ico {
+  background: #4a7ea0;
+}
+
+.settle-chip--chicken .settle-chip-ico {
+  background: #c2882f;
+}
+
+.settle-chip--chajiao .settle-chip-ico {
+  background: #a9772c;
+}
+
+.settle-chip--penalty .settle-chip-ico {
+  background: #a14636;
+}
+
+.settle-chip-text {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.settle-chip-delta {
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.settle-chip-delta.is-pos,
+.settle-row-net.is-pos {
+  color: var(--ok);
+}
+
+.settle-chip-delta.is-neg,
+.settle-row-net.is-neg {
+  color: var(--danger);
+}
+
+.settle-chip-count {
+  font-style: normal;
+  font-size: 9.5px;
+  color: var(--ink-dim);
+}
+
+.settle-row-empty {
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+.settle-row-net {
+  flex: none;
+  min-width: 44px;
+  text-align: right;
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 980px) {
   .play-grid {
     grid-template-areas:

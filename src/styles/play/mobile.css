@@ -8,24 +8,6 @@
     border-radius: 14px;
   }
 
-  /* 竖屏下盘心只有 ~55px 宽，单行标签放不下，挪到手牌下方的空桌布带上 */
-  .center-hud {
-    top: auto;
-    bottom: 82px;
-    transform: translateX(-50%);
-    padding: 3px 9px;
-    gap: 2px 7px;
-    max-width: 86%;
-  }
-
-  .center-hud .wall-label {
-    font-size: 10.5px;
-  }
-
-  .center-hud .wall-label b {
-    font-size: 14px;
-  }
-
   /* 竖屏本家手牌带在底部约 26~35%，危险牌条浮在手牌上沿之上、贴右侧，不压牌面 */
   .danger-strip {
     left: auto;
@@ -350,6 +332,54 @@
 
   .settle-line {
     padding: 7px 8px;
+  }
+
+  /* 桌面内的结算明细卡片：手机上再压一档字号与留白 */
+  .settle-board {
+    width: 96%;
+    max-height: 86%;
+    padding: 8px 9px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+
+  .settle-board-mark {
+    width: 22px;
+    height: 22px;
+    font-size: 12px;
+  }
+
+  .settle-board-heading h3 {
+    font-size: 13.5px;
+  }
+
+  .settle-board-meta {
+    font-size: 10px;
+  }
+
+  .settle-board-btn {
+    padding: 4px 9px;
+    font-size: 11.5px;
+  }
+
+  .settle-row {
+    gap: 5px;
+    padding: 4px 6px;
+  }
+
+  .settle-seat {
+    width: 19px;
+    height: 19px;
+    font-size: 10px;
+  }
+
+  .settle-chip {
+    font-size: 10px;
+  }
+
+  .settle-row-net {
+    min-width: 34px;
+    font-size: 14px;
   }
 
   .sub-title {

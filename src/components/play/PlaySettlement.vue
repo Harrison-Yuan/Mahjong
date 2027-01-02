@@ -12,6 +12,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'newGame'): void
+  (e: 'openDetail'): void
 }>()
 
 /** 情境番：一手难遇，命中时在标题下单独亮出来，避免淹在算番长表里 */
@@ -56,7 +57,10 @@ const contextFans = computed(() =>
           </template>
         </p>
       </div>
-      <button class="btn" type="button" :disabled="loading" @click="emit('newGame')">再来一局</button>
+      <div class="settle-actions">
+        <button class="btn-ghost" type="button" @click="emit('openDetail')">四家明细</button>
+        <button class="btn" type="button" :disabled="loading" @click="emit('newGame')">再来一局</button>
+      </div>
     </header>
 
     <div v-if="settlement.fanSheet" class="settle-block">

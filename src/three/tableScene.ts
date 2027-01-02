@@ -6,7 +6,12 @@ import { TableAssets } from './tableAssets'
 import { HandRow } from './handRow'
 import { SeatPiles } from './seatPiles'
 import { SEAT_DEFS, SEAT_RADIUS, TABLE_SIZE, HAND_Z, TILE_W, discardSlot } from './tableLayout'
-import { createEmblemTexture, createGlowTexture, type EmblemTone } from './tableTextures'
+import {
+  createEmblemTexture,
+  createGlowTexture,
+  createWallCountTexture,
+  type EmblemTone,
+} from './tableTextures'
 
 export interface TableHighlightState {
   selectedTile: number | null
@@ -31,6 +36,9 @@ const EMBLEM_GAP = 0.14
 const EMBLEM_Y = 1.5
 /** 对家：与手牌同一横带，贴在牌排左侧（本家视角），不占纵向空间 */
 const EMBLEM_TOP_Y = 0.78
+/** 桌心圆盘内的牌墙剩余张数：贴地平面边长与高度（盘面 y=0.06，金环 y=0.065） */
+const WALL_COUNT_PLANE = 1.5
+const WALL_COUNT_Y = 0.075
 /** 徽记类型：顺序即手牌上方从左到右的排列 */
 const EMBLEM_SLOTS: Array<{ key: 'declaredTing' | 'isDealer' | 'hasPass' | 'passedWin'; text: string; tone: EmblemTone }> = [
   { key: 'declaredTing', text: '报听', tone: 'gold' },
@@ -90,6 +98,11 @@ export class MahjongTableScene {
   private emblemTextures: THREE.Texture[] = []
   private emblemBob = 0
   private emblemActive = false
+  /** 桌心牌墙数字：平铺在桌心圆盘内的贴图平面 */
+  private wallCountPlane!: THREE.Mesh
+  private wallCountMat!: THREE.MeshBasicMaterial
+  private wallCountTex: THREE.Texture | null = null
+  private wallCountShown = -1
   private staticMats: THREE.Material[] = []
   private highlights: TableHighlightState = {
     selectedTile: null,
@@ -212,6 +225,32 @@ export class MahjongTableScene {
     ring.rotation.x = Math.PI / 2
     ring.position.y = 0.065
     this.root.add(ring)
+
+    // 牌墙剩余张数直接印在桌心圆盘里（不再用 DOM 提示条）
+    this.wallCountMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    })
+    this.wallCountPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(WALL_COUNT_PLANE, WALL_COUNT_PLANE),
+      this.wallCountMat,
+    )
+    this.wallCountPlane.rotation.x = -Math.PI / 2
+    this.wallCountPlane.position.y = WALL_COUNT_Y
+    this.wallCountPlane.renderOrder = 2
+    this.root.add(this.wallCountPlane)
+  }
+
+  /** 牌墙张数变化时重绘桌心数字贴图 */
+  private updateWallCount(remaining: number) {
+    if (this.wallCountShown === remaining) return
+    this.wallCountShown = remaining
+    const tex = createWallCountTexture(remaining)
+    this.wallCountTex?.dispose()
+    this.wallCountTex = tex
+    this.wallCountMat.map = tex
+    this.wallCountMat.needsUpdate = true
   }
 
   /** 最新弃牌浮标：悬浮的金色菱形宝石 + 柔和光晕 + 细环，轻浮动自转，只标识位置不挡牌面 */
@@ -382,6 +421,7 @@ export class MahjongTableScene {
     }
     this.updateDiscardMarker(state)
     this.updateEmblems(state)
+    this.updateWallCount(state.wallRemaining)
     this.applyHighlights()
     this.requestRender()
   }
@@ -741,6 +781,8 @@ export class MahjongTableScene {
     for (const t of this.markerTextures) t.dispose()
     for (const m of this.emblemMats.values()) m.dispose()
     for (const t of this.emblemTextures) t.dispose()
+    this.wallCountMat.dispose()
+    this.wallCountTex?.dispose()
     this.envRT.dispose()
     this.renderer.dispose()
     canvas.remove()

@@ -94,65 +94,6 @@
   }
 }
 
-/* 桌心信息：实测四家牌河之间的空盘心落在画面 x 44~56% / y 38~48%，
-   原先钉在画面正中（y 50%）又竖着摊开，正好压住本家牌河第一排；
-   现在收成单行、只留牌墙与鸡，落在盘心上 */
-.center-hud {
-  position: absolute;
-  z-index: 2;
-  left: 50%;
-  top: 42%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 2px 8px;
-  max-width: 24%;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: rgba(18, 30, 24, 0.66);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  color: #f3ecd9;
-  text-align: center;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.center-hud .wall-label {
-  margin: 0;
-  font-size: 11.5px;
-  color: rgba(243, 236, 217, 0.82);
-}
-
-.center-hud .wall-label b {
-  color: #f0d28c;
-  font-size: 15px;
-  margin-left: 1px;
-}
-
-.center-hud .chicken-row {
-  flex-wrap: nowrap;
-  justify-content: center;
-  gap: 4px;
-}
-
-.center-hud .tag {
-  font-size: 10.5px;
-  padding: 1px 5px;
-}
-
-.center-chicken-tile {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 0 5px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.14);
-}
-
 .subnav-btn {
   padding: 8px 14px;
   border-radius: 9px;
@@ -446,18 +387,6 @@
 
 /* ── 3D 覆盖层的牌局情报（纯 DOM，不进 3D 网格，不参与拾取） ────────────── */
 
-/* 桌心胶囊里的阶段标签：只让这几像素接悬浮，胶囊其余部分继续 pointer-events:none */
-.center-hud .stage-chip {
-  color: #f0d28c;
-  font-weight: 800;
-  cursor: help;
-}
-
-.center-hud .wall-sep {
-  margin: 0 3px;
-  color: rgba(243, 236, 217, 0.5);
-}
-
 /* 危险牌提示条（桌面）：浮在本家手牌上沿之上（横屏手牌带占底部 5~16%），不压牌面 */
 .danger-strip {
   position: absolute;
@@ -556,16 +485,14 @@
 
 /* 危险牌条与决策条都是 DOM 浮层：关掉文本选中，长按拖拽取景时不会顺带选中文字 */
 .danger-strip,
-.hand-actions,
-.center-hud {
+.hand-actions {
   user-select: none;
   -webkit-user-select: none;
 }
 
 /* 有鼠标的设备才开这些新元素的悬浮命中：3D 手势挂在 canvas 上，覆盖层每开一处就少一块取景区 */
 @media (hover: hover) {
-  .danger-strip,
-  .center-hud .stage-chip {
+  .danger-strip {
     pointer-events: auto;
   }
 }

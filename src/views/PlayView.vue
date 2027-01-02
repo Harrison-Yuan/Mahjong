@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AnalyzeView from './AnalyzeView.vue'
 import Play3DStage from '../components/play/Play3DStage.vue'
 import PlayCoachSide from '../components/play/PlayCoachSide.vue'
@@ -7,6 +7,7 @@ import PlayControls from '../components/play/PlayControls.vue'
 import PlayFallbackBoard from '../components/play/PlayFallbackBoard.vue'
 import PlayHeader from '../components/play/PlayHeader.vue'
 import PlayRiverLine from '../components/play/PlayRiverLine.vue'
+import PlaySettleModal from '../components/play/PlaySettleModal.vue'
 import PlaySettlement from '../components/play/PlaySettlement.vue'
 import {
   getPlayCoach,
@@ -372,6 +373,12 @@ onBeforeUnmount(() => {
 const settlement = computed(() => state.value?.settlement ?? null)
 const humanTurn = computed(() => !!state.value?.isHumanTurn && !settlement.value)
 const settleGroups = computed(() => groupSettleLines(settlement.value?.lines ?? []))
+/** 结算明细窗口：一局结束时自动弹出，关掉后可从结算区的「四家明细」再打开 */
+const settleModalOpen = ref(false)
+watch(settlement, (s, old) => {
+  if (s && !old) settleModalOpen.value = true
+  if (!s) settleModalOpen.value = false
+})
 const boardReady = computed(
   () => !!state.value && !!self.value && !!right.value && !!top.value && !!left.value,
 )
@@ -465,7 +472,6 @@ usePlayKeyboard({
             :coach-enabled="coachEnabled"
             :loading="loading"
             :self="self!"
-            :settlement="!!settlement"
             :human-turn="humanTurn"
             :ting-options="tingOptions"
             :ting-mode="tingMode"
@@ -477,7 +483,17 @@ usePlayKeyboard({
             @fallback="use3D = false"
             @run-action="runAction"
             @update:ting-mode="tingMode = $event"
-          />
+          >
+            <template #overlay>
+              <PlaySettleModal
+                v-if="settlement && settleModalOpen"
+                :settlement="settlement"
+                :loading="loading"
+                @close="settleModalOpen = false"
+                @new-game="onNewGame"
+              />
+            </template>
+          </Play3DStage>
 
           <PlayFallbackBoard
             v-if="boardReady && !use3D"
@@ -502,7 +518,17 @@ usePlayKeyboard({
             @pick="handleTilePick"
             @run-action="runAction"
             @update:ting-mode="tingMode = $event"
-          />
+          >
+            <template #overlay>
+              <PlaySettleModal
+                v-if="settlement && settleModalOpen"
+                :settlement="settlement"
+                :loading="loading"
+                @close="settleModalOpen = false"
+                @new-game="onNewGame"
+              />
+            </template>
+          </PlayFallbackBoard>
 
           <PlayRiverLine v-if="state && !settlement" :discards="state.recentDiscards" />
 
@@ -524,6 +550,7 @@ usePlayKeyboard({
             :settle-groups="settleGroups"
             :loading="loading"
             @new-game="onNewGame"
+            @open-detail="settleModalOpen = true"
           />
         </div>
       </div>

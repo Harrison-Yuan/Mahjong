@@ -359,5 +359,8 @@ function tileDanger(index: number): { score: number; label: string; dealInPct: n
         </button>
       </div>
     </section>
+
+    <!-- 桌面上的结算明细卡片等覆盖层（由父级按需传入） -->
+    <slot name="overlay" />
   </div>
 </template>

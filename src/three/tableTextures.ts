@@ -118,6 +118,50 @@ const EMBLEM_TONES: Record<EmblemTone, { light: string; ink: string; glow: strin
   red: { light: '#fff1e9', ink: '#ff9f8a', glow: 'rgba(255, 142, 120, 0.85)' },
 }
 
+/** 桌心圆盘里的牌墙剩余张数：暖金数字 + 柔光，直接平铺在盘面正中 */
+export function createWallCountTexture(remaining: number): THREE.CanvasTexture {
+  const S = 256
+  const c = document.createElement('canvas')
+  c.width = S
+  c.height = S
+  const ctx = c.getContext('2d')!
+  const label = String(Math.max(0, remaining))
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const font = (size: number) =>
+    `700 ${size}px "Songti SC", "STSong", "Noto Serif SC", Georgia, serif`
+  // 两位 / 三位数自动缩到画布宽度的 78% 以内，保证不顶出圆盘
+  let size = 172
+  ctx.font = font(size)
+  const maxW = S * 0.78
+  const measured = ctx.measureText(label).width
+  if (measured > maxW) {
+    size = Math.floor((size * maxW) / measured)
+    ctx.font = font(size)
+  }
+  const cx = S / 2
+  const cy = S / 2 + 4
+  const grad = ctx.createLinearGradient(0, cy - size * 0.45, 0, cy + size * 0.45)
+  grad.addColorStop(0, '#fff6dc')
+  grad.addColorStop(1, '#f0c46c')
+  // 柔光两遍 + 字面渐变，与座位状态字的辉光风格一致
+  ctx.shadowColor = 'rgba(255, 200, 96, 0.85)'
+  ctx.shadowBlur = 24
+  ctx.fillStyle = 'rgba(255, 206, 110, 0.9)'
+  ctx.fillText(label, cx, cy)
+  ctx.fillText(label, cx, cy)
+  ctx.shadowBlur = 10
+  ctx.fillStyle = grad
+  ctx.fillText(label, cx, cy)
+  ctx.shadowBlur = 0
+  ctx.fillStyle = grad
+  ctx.fillText(label, cx, cy)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  return tex
+}
+
 /** 徽记贴图尺寸：竖排文字用的 2:3 画布（无底框，纯文字 + 辉光特效） */
 export const EMBLEM_TEX_W = 192
 export const EMBLEM_TEX_H = 288

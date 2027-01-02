@@ -15,6 +15,7 @@
 }
 
 .play-grid {
+  position: relative;
   display: grid;
   grid-template-areas:
     'top top top'
